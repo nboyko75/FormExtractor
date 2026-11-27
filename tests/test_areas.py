@@ -290,6 +290,27 @@ def test_file_masks_are_local_case_insensitive_and_exclude_unsupported_files(tmp
             matching_files(tmp_path / "a.png", mask)
 
 
+def test_file_masks_include_all_subfolders_only_when_enabled(tmp_path):
+    source = tmp_path / "scan.png"
+    source.touch()
+    nested = tmp_path / "child" / "grandchild"
+    nested.mkdir(parents=True)
+    (tmp_path / "child" / "scan.png").touch()
+    (nested / "other.PDF").touch()
+    (nested / "notes.txt").touch()
+    (nested / "ignored.jpg").touch()
+    (nested / "scan_areas.png").touch()
+    (nested / "areas").mkdir()
+    (nested / "areas" / "other_areas.png").touch()
+
+    assert matching_files(source, "*.png;*.pdf") == [source]
+    assert matching_files(source, "*.png;*.pdf", include_subfolders=False) == [source]
+    matches = matching_files(source, "*.png;*.pdf", include_subfolders=True)
+    assert set(matches) == {source, tmp_path / "child" / "scan.png", nested / "other.PDF"}
+    assert matches == matching_files(source, "*.png;*.pdf", include_subfolders=True)
+    assert matching_files(source, "missing*", include_subfolders=True) == []
+
+
 def test_area_validation_and_preferences_preserve_unrelated_settings(tmp_path):
     valid = area().model_dump()
     assert read_areas([valid, valid, {**valid, "x2": -1}, "broken"]) == [area()]

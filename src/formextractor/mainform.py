@@ -80,6 +80,9 @@ class MainForm:
         self.ocr_language = tk.StringVar(master=root, value=selected_language)
         mask = self.preferences.get("file_mask", "*")
         self.file_mask = tk.StringVar(master=root, value=mask if isinstance(mask, str) else "*")
+        self.include_subfolders = tk.BooleanVar(
+            master=root, value=self.preferences.get("include_subfolders") is True
+        )
         self.save_areas = tk.BooleanVar(
             master=root, value=self.preferences.get("save_areas") is True
         )
@@ -197,9 +200,24 @@ class MainForm:
             "<Configure>",
             lambda event: self.filename_label.configure(wraplength=max(1, event.width)),
         )
-        ttk.Label(source_header, text=self.tr("file_mask")).grid(row=0, column=2, padx=(8, 4))
-        self.mask_entry = ttk.Entry(source_header, textvariable=self.file_mask, width=12)
-        self.mask_entry.grid(row=0, column=3, sticky="e")
+        mask_controls = ttk.Frame(source_header)
+        mask_controls.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=90).grid(
+            row=0, column=0, sticky="w", padx=(0, 4)
+        )
+        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=8)
+        self.mask_entry.grid(row=0, column=1, sticky="w")
+        self.include_subfolders_checkbox = ttk.Checkbutton(
+            mask_controls,
+            text=self.tr("include_subfolders"),
+            variable=self.include_subfolders,
+            command=self._schedule_preferences_save,
+        )
+        self.include_subfolders_checkbox.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        self.exit_icon = exit_icon(root)
+        self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
+        self.exit_button.grid(row=0, column=3, padx=(4, 0))
+        ToolTip(self.exit_button, self.tr("exit"))
         preview_frame = ttk.Frame(left)
         preview_frame.grid(row=2, column=0, sticky="nsew")
         preview_frame.columnconfigure(0, weight=1)
@@ -358,22 +376,20 @@ class MainForm:
             actions, text=self.tr("recognize"), command=self.recognize
         )
         self.recognize_button.grid(row=0, column=0)
-        self.stop_button = ttk.Button(actions, text=self.tr("stop"), command=self.stop_recognition)
-        self.stop_button.grid(row=0, column=1, padx=8)
+        self.stop_button = ttk.Button(
+            actions, text=self.tr("stop"), command=self.stop_recognition, width=0
+        )
+        self.stop_button.grid(row=0, column=1, padx=4)
         self.save_button = ttk.Menubutton(actions, text=self.tr("save"))
         self.save_button_menu = tk.Menu(self.save_button, tearoff=False)
         self._add_save_formats(self.save_button_menu)
         self.save_button.configure(menu=self.save_button_menu)
-        self.save_button.grid(row=0, column=2, sticky="w", padx=(0, 8))
+        self.save_button.grid(row=0, column=2, sticky="w", padx=(0, 4))
         delimiter_frame = ttk.Frame(actions)
-        delimiter_frame.grid(row=1, column=2, sticky="w", pady=(6, 0), padx=(0, 8))
+        delimiter_frame.grid(row=0, column=3, sticky="w")
         ttk.Label(delimiter_frame, text=self.tr("delimiter")).pack(side="left", padx=(0, 4))
         self.delimiter_entry = ttk.Entry(delimiter_frame, textvariable=self.delimiter, width=3)
         self.delimiter_entry.pack(side="left")
-        self.exit_icon = exit_icon(root)
-        self.exit_button = ttk.Button(actions, image=self.exit_icon, command=self.close)
-        self.exit_button.grid(row=0, column=3)
-        ToolTip(self.exit_button, self.tr("exit"))
 
         footer = ttk.Frame(root, padding=(16, 12))
         footer.grid(row=1, column=0, sticky="ew")
@@ -455,6 +471,7 @@ class MainForm:
         for widget, enabled in [
             (self.import_button, not busy),
             (self.save_areas_checkbox, not busy),
+            (self.include_subfolders_checkbox, not busy),
             (self.recognize_button, can_recognize),
             (self.save_button, self.result is not None and not busy),
             (self.stop_button, busy),
@@ -650,7 +667,9 @@ class MainForm:
             )
             return
         try:
-            sources = matching_files(self.source, self.file_mask.get())
+            sources = matching_files(
+                self.source, self.file_mask.get(), include_subfolders=self.include_subfolders.get()
+            )
             if not sources:
                 raise ExtractionError(self.tr("no_matches"))
             if not self._persist_settings():
@@ -908,6 +927,7 @@ class MainForm:
             },
             "ocr_language": self.ocr_choices.get(self.ocr_language.get(), "en"),
             "file_mask": self.file_mask.get(),
+            "include_subfolders": self.include_subfolders.get(),
             "save_areas": self.save_areas.get(),
             "zoom_level": self.zoom_level,
         }

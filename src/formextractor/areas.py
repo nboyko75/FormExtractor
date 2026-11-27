@@ -89,14 +89,16 @@ def read_areas(value) -> list[RecognitionArea]:
     return sorted(result.values(), key=lambda area: area.number)
 
 
-def matching_files(source: Path, mask: str) -> list[Path]:
+def matching_files(source: Path, mask: str, *, include_subfolders: bool = False) -> list[Path]:
     patterns = [pattern.strip() for pattern in mask.split(";") if pattern.strip()]
     if not patterns or any(any(char in pattern for char in "/\\:") for pattern in patterns):
         raise ExtractionError("Use filename masks such as *.pdf or *.png;*.jpg, without folders.")
+    folder = source.resolve().parent
+    candidates = folder.rglob("*") if include_subfolders else folder.iterdir()
     return sorted(
         (
             path.resolve()
-            for path in source.resolve().parent.iterdir()
+            for path in candidates
             if path.is_file()
             and not path.name.casefold().endswith("_areas.png")
             and path.suffix.lower() in IMAGE_EXTENSIONS | {".pdf"}
@@ -105,7 +107,7 @@ def matching_files(source: Path, mask: str) -> list[Path]:
                 for pattern in patterns
             )
         ),
-        key=lambda path: (path.name.casefold(), path.name),
+        key=lambda path: (path.name.casefold(), path.name, str(path).casefold(), str(path)),
     )
 
 

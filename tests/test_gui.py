@@ -650,18 +650,19 @@ def test_source_actions_and_zoom_layout(form):
     form.root.update()
     left = form.root.nametowidget(form.panes.panes()[0])
     assert form.import_button.master.master == left
-    assert form.exit_button.master == form.save_button.master
-    assert form.exit_button.winfo_rootx() > form.save_button.winfo_rootx()
+    assert form.exit_button.master == form.import_button.master
+    assert form.exit_button.grid_info()["row"] == form.import_button.grid_info()["row"]
+    assert form.exit_button.winfo_rootx() > form.mask_entry.winfo_rootx()
     assert form.import_button.master == form.filename_label.master
     assert form.import_button.grid_info()["row"] == form.filename_label.grid_info()["row"]
     assert form.filename_label.winfo_rootx() >= (
         form.import_button.winfo_rootx() + form.import_button.winfo_width()
     )
     assert form.ocr_language_label.grid_info()["row"] == form.ocr_language_box.grid_info()["row"]
-    assert form.stop_button.winfo_rootx() < form.exit_button.winfo_rootx()
     assert form.stop_button.winfo_rootx() < form.save_button.winfo_rootx()
-    assert form.delimiter_entry.winfo_rooty() >= (
-        form.save_button.winfo_rooty() + form.save_button.winfo_height()
+    assert form.delimiter_entry.master.grid_info()["row"] == form.save_button.grid_info()["row"]
+    assert form.delimiter_entry.winfo_rootx() >= (
+        form.save_button.winfo_rootx() + form.save_button.winfo_width()
     )
     assert form.save_areas_checkbox.master == form.ocr_language_box.master
     assert form.save_areas_checkbox.grid_info()["row"] >= form.ocr_language_box.grid_info()["row"]
@@ -823,6 +824,7 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
         next(label for label, code in window.ocr_choices.items() if code == "uk")
     )
     window.file_mask.set("scan*.png")
+    window.include_subfolders_checkbox.invoke()
     window.save_areas_checkbox.invoke()
     window.zoom(2)
     zoom = window.zoom_level
@@ -838,6 +840,7 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
         assert root.geometry() == geometry
         assert reopened.ocr_choices[reopened.ocr_language.get()] == "uk"
         assert reopened.file_mask.get() == "scan*.png"
+        assert reopened.include_subfolders.get() is True
         assert reopened.save_areas.get() is True
         assert reopened.zoom_level == zoom
         assert reopened.panes.sashpos(0) / reopened.panes.winfo_width() == pytest.approx(
@@ -945,6 +948,59 @@ def test_unavailable_last_document_keeps_saved_areas(desktop, tmp_path, monkeypa
     finally:
         if reopened.root.winfo_exists():
             reopened._shutdown()
+
+
+@pytest.mark.parametrize("include_subfolders", [False, True])
+def test_recognition_uses_include_subfolders_checkbox(
+    form, image_path, tmp_path, include_subfolders
+):
+    form.load_document(image_path)
+    add_test_area(form)
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    nested_source = nested / image_path.name
+    nested_source.write_bytes(image_path.read_bytes())
+    assert form.include_subfolders.get() is False
+    if include_subfolders:
+        form.include_subfolders_checkbox.invoke()
+    form.job_factory = FakeJob
+    form.recognize()
+    expected = {str(image_path), str(nested_source)} if include_subfolders else {str(image_path)}
+    assert set(form.job.options["sources"]) == expected
+    assert form.include_subfolders_checkbox.instate(["disabled"])
+    form.stop_recognition()
+    assert form.include_subfolders_checkbox.instate(["!disabled"])
+
+
+@pytest.mark.parametrize("language", ["en", "de", "fr", "es", "pt", "it", "uk", "ru"])
+def test_include_subfolders_label_and_layout(desktop, tmp_path, language):
+    from formextractor.settings import save_language
+
+    preferences = tmp_path / "settings.json"
+    save_language(language, preferences)
+    root = tk.Toplevel(desktop)
+    window = MainForm(root, preferences_path=preferences)
+    root.geometry("820x560")
+    root.update()
+    try:
+        checkbox = window.include_subfolders_checkbox
+        entry = window.mask_entry
+        assert checkbox.cget("text") == window.tr("include_subfolders")
+        assert checkbox.winfo_rootx() >= entry.winfo_rootx() + entry.winfo_width()
+        assert checkbox.grid_info()["row"] == entry.grid_info()["row"]
+        header = checkbox.master.master
+        assert checkbox.winfo_rootx() + checkbox.winfo_width() <= (
+            header.winfo_rootx() + header.winfo_width()
+        )
+        assert window.exit_button.winfo_rootx() + window.exit_button.winfo_width() <= (
+            header.winfo_rootx() + header.winfo_width()
+        )
+        actions = window.save_button.master
+        assert window.delimiter_entry.winfo_rootx() + window.delimiter_entry.winfo_width() <= (
+            actions.winfo_rootx() + actions.winfo_width()
+        )
+    finally:
+        window._shutdown()
 
 
 def test_masked_batch_request_displays_and_saves_tabular_results(
@@ -1063,11 +1119,13 @@ def test_splitter_mask_and_zoom_are_saved_without_closing(form, image_path):
     form.panes.sashpos(0, 320)
     form.panes.event_generate("<ButtonRelease-1>")
     form.file_mask.set("invoice*.png")
+    form.include_subfolders_checkbox.invoke()
     form.zoom(2)
     form.root.after(450, form.root.quit)
     form.root.mainloop()
     stored = load_settings(form.preferences_path)
     assert stored["file_mask"] == "invoice*.png"
+    assert stored["include_subfolders"] is True
     assert stored["zoom_level"] == form.zoom_level
     assert stored["split_fraction"] == pytest.approx(320 / form.panes.winfo_width())
     assert form.preferences_id is None
