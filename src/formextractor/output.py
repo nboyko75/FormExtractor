@@ -117,17 +117,15 @@ def validate_output_path(destination: Path, source: Path) -> None:
         raise ExtractionError("Output path must not overwrite the input document")
 
 
-def write_output(destination: Path, content: str, *, source: Path) -> None:
+def write_output(destination: Path, content: str | bytes, *, source: Path) -> None:
     """Only replace the result after all pages have completed successfully."""
     validate_output_path(destination, source)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="\n", dir=destination.parent, delete=False
-        ) as handle:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent, delete=False) as handle:
             temporary = Path(handle.name)
-            handle.write(content)
+            handle.write(content.encode("utf-8") if isinstance(content, str) else content)
         os.replace(temporary, destination)
     finally:
         if temporary is not None:

@@ -17,6 +17,7 @@ from .areas import BatchResult, BatchRow, batch_text, matching_files, read_areas
 from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
 from .errors import ExtractionError
+from .exports import delimited_text, excel_content, export_rows
 from .jobs import RecognitionJob
 from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
@@ -82,6 +83,7 @@ class MainForm:
         self.save_areas = tk.BooleanVar(
             master=root, value=self.preferences.get("save_areas") is True
         )
+        self.delimiter = tk.StringVar(master=root, value=",")
         self.job = None
         self.poll_id = None
         self.resize_id = None
@@ -128,7 +130,9 @@ class MainForm:
             label=self.tr("import"), command=self.import_document, accelerator="Ctrl+O"
         )
         self.file_menu.add_command(label=self.tr("recognize"), command=self.recognize)
-        self.file_menu.add_command(label=self.tr("save"), command=self.save, accelerator="Ctrl+S")
+        self.save_menu = tk.Menu(self.file_menu, tearoff=False)
+        self._add_save_formats(self.save_menu)
+        self.file_menu.add_cascade(label=self.tr("save"), menu=self.save_menu, accelerator="Ctrl+S")
         self.file_menu.add_command(label=self.tr("stop"), command=self.stop_recognition)
         self.file_menu.add_command(label=self.tr("settings"), command=self.show_settings)
         self.file_menu.add_separator()
@@ -353,14 +357,22 @@ class MainForm:
         self.recognize_button = ttk.Button(
             actions, text=self.tr("recognize"), command=self.recognize
         )
-        self.recognize_button.pack(side="left")
+        self.recognize_button.grid(row=0, column=0)
         self.stop_button = ttk.Button(actions, text=self.tr("stop"), command=self.stop_recognition)
-        self.stop_button.pack(side="left", padx=8)
-        self.save_button = ttk.Button(actions, text=self.tr("save"), command=self.save)
-        self.save_button.pack(side="left", padx=(0, 8))
+        self.stop_button.grid(row=0, column=1, padx=8)
+        self.save_button = ttk.Menubutton(actions, text=self.tr("save"))
+        self.save_button_menu = tk.Menu(self.save_button, tearoff=False)
+        self._add_save_formats(self.save_button_menu)
+        self.save_button.configure(menu=self.save_button_menu)
+        self.save_button.grid(row=0, column=2, sticky="w", padx=(0, 8))
+        delimiter_frame = ttk.Frame(actions)
+        delimiter_frame.grid(row=1, column=2, sticky="w", pady=(6, 0), padx=(0, 8))
+        ttk.Label(delimiter_frame, text=self.tr("delimiter")).pack(side="left", padx=(0, 4))
+        self.delimiter_entry = ttk.Entry(delimiter_frame, textvariable=self.delimiter, width=3)
+        self.delimiter_entry.pack(side="left")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(actions, image=self.exit_icon, command=self.close)
-        self.exit_button.pack(side="left")
+        self.exit_button.grid(row=0, column=3)
         ToolTip(self.exit_button, self.tr("exit"))
 
         footer = ttk.Frame(root, padding=(16, 12))
@@ -764,14 +776,25 @@ class MainForm:
             self.progress.stop()
             self._update_controls()
 
-    def save(self) -> None:
+    def _add_save_formats(self, menu: tk.Menu) -> None:
+        for label, suffix in (
+            ("delimited_text", ".txt"),
+            ("json_files", ".json"),
+            ("excel_files", ".xlsx"),
+        ):
+            menu.add_command(label=self.tr(label), command=lambda ext=suffix: self.save(ext))
+
+    def save(self, output_format: str | None = None) -> None:
         if self.result is None or self.source is None or self.job is not None:
             return
         json_selected = self.notebook.select() == str(self.json_editor.master)
-        types = [(self.tr("text_files"), "*.txt"), (self.tr("json_files"), "*.json")]
-        if json_selected:
-            types.reverse()
-        extension = ".json" if json_selected else ".txt"
+        extension = output_format or (".json" if json_selected else ".txt")
+        formats = {".txt": "text_files", ".json": "json_files", ".xlsx": "excel_files"}
+        types = [(self.tr(formats[extension]), "*" + extension)]
+        if output_format is None:
+            types.extend(
+                (self.tr(label), "*" + ext) for ext, label in formats.items() if ext != extension
+            )
         selected_type = tk.StringVar(value=types[0][0])
         selected = filedialog.asksaveasfilename(
             parent=self.root,
@@ -785,19 +808,31 @@ class MainForm:
             return
         destination = Path(selected)
         if not destination.suffix:
-            suffix = ".json" if "json" in selected_type.get().lower() else ".txt"
+            suffix = next(
+                (ext for ext, label in formats.items() if self.tr(label) == selected_type.get()),
+                extension,
+            )
             destination = destination.with_suffix(suffix)
         try:
+            if output_format is not None and destination.suffix.lower() != output_format:
+                raise ExtractionError(self.tr("format_extension_error", extension=output_format))
             if destination.suffix.lower() == ".json":
                 editor = self.json_editor
                 # Keep edited JSON compatible with the application's output contract.
                 value = type(self.result).model_validate_json(editor.get("1.0", "end-1c"))
                 content = value.model_dump_json(indent=2) + "\n"
-            elif destination.suffix.lower() == ".txt":
+            elif destination.suffix.lower() in (".txt", ".xlsx"):
                 editor = self.text_editor
-                content = editor.get("1.0", "end-1c")
+                rows = export_rows(self.result, editor.get("1.0", "end-1c"), self.tr)
+                if destination.suffix.lower() == ".xlsx":
+                    content = excel_content(rows)
+                else:
+                    delimiter = self.delimiter.get()
+                    if len(delimiter) != 1 or delimiter in '\r\n"\0':
+                        raise ExtractionError(self.tr("delimiter_error"))
+                    content = delimited_text(rows, delimiter)
             else:
-                raise ExtractionError("Choose a .txt or .json filename.")
+                raise ExtractionError(self.tr("extension_error"))
             for source in self.batch_sources:
                 validate_output_path(destination, source)
             write_output(destination, content, source=self.source)

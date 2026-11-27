@@ -1,3 +1,4 @@
+import csv
 import json
 import subprocess
 import sys
@@ -186,11 +187,13 @@ def test_save_formats_and_edits(form, monkeypatch, image_path, result, tmp_path,
     monkeypatch.setattr("formextractor.mainform.filedialog.asksaveasfilename", choose)
     form.text_editor.insert("end", "\nReviewed: Україна")
     form.save()
-    assert {pattern for _, pattern in dialogs[0]["filetypes"]} == {"*.txt", "*.json"}
+    assert {pattern for _, pattern in dialogs[0]["filetypes"]} == {"*.txt", "*.json", "*.xlsx"}
     assert dialogs[0]["defaultextension"] == suffix
     assert dialogs[0]["filetypes"][0][1] == "*" + suffix
     if suffix == ".txt":
-        assert "Reviewed: Україна" in destination.read_text(encoding="utf-8")
+        assert ["Reviewed", "Україна"] in list(
+            csv.reader(destination.read_text(encoding="utf-8").splitlines())
+        )
         assert not form.text_editor.edit_modified()
     else:
         assert DocumentResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
@@ -208,6 +211,76 @@ def test_invalid_json_does_not_replace_saved_file(form, monkeypatch, image_path,
     form.save()
     assert destination.read_text(encoding="utf-8") == "previous"
     assert form.test_errors[-1][0] == "Cannot save result"
+
+
+@pytest.mark.parametrize("suffix,menu_index", [(".txt", 0), (".json", 1), (".xlsx", 2)])
+def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, menu_index):
+    from openpyxl import load_workbook
+
+    from formextractor.areas import BatchResult, BatchRow, batch_text
+
+    form.load_document(image_path)
+    add_test_area(form)
+    result = BatchResult(
+        source=str(image_path),
+        language="en",
+        file_mask="*",
+        areas=list(form.area_editor.areas),
+        columns=[1],
+        rows=[
+            BatchRow(file=str(image_path), values=[value])
+            for value in ["00123", 'Україна; "quoted", value\nnext line', "=1+2", None]
+        ],
+    )
+    form.result = result
+    form._set_editor(form.text_editor, batch_text(result, form.tr))
+    form._set_editor(form.json_editor, result.model_dump_json())
+    form._update_controls()
+    assert form.delimiter.get() == ","
+    form.delimiter.set(";")
+    destination = tmp_path / ("export" + suffix)
+    dialogs = []
+
+    def choose(**kwargs):
+        dialogs.append(kwargs)
+        return str(destination)
+
+    monkeypatch.setattr("formextractor.mainform.filedialog.asksaveasfilename", choose)
+    form.save_button_menu.invoke(menu_index)
+    assert not form.test_errors
+    assert dialogs[0]["defaultextension"] == suffix
+    assert [pattern for _, pattern in dialogs[0]["filetypes"]] == ["*" + suffix]
+    if suffix == ".json":
+        assert BatchResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
+    else:
+        expected = [["File", "Area 1"]] + [[image_path.name, row.values[0]] for row in result.rows]
+        if suffix == ".txt":
+            with destination.open(encoding="utf-8", newline="") as handle:
+                assert list(csv.reader(handle, delimiter=";")) == [
+                    [value or "" for value in row] for row in expected
+                ]
+        else:
+            with destination.open("rb") as handle:
+                workbook = load_workbook(handle)
+                assert [list(row) for row in workbook.active.values] == expected
+                assert workbook.active["B4"].data_type == "s"
+                workbook.close()
+
+
+@pytest.mark.parametrize("delimiter", ["", "||", "\n", '"'])
+def test_invalid_delimiter_preserves_export(
+    form, monkeypatch, image_path, result, tmp_path, delimiter
+):
+    recognize_result(form, image_path, result)
+    destination = tmp_path / "result.txt"
+    destination.write_text("previous", encoding="utf-8")
+    monkeypatch.setattr(
+        "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
+    )
+    form.delimiter.set(delimiter)
+    form.save(".txt")
+    assert destination.read_text(encoding="utf-8") == "previous"
+    assert form.test_errors[-1][1] == form.tr("delimiter_error")
 
 
 def test_bad_import_preserves_current_document_and_results(form, image_path, result, tmp_path):
@@ -543,7 +616,7 @@ def test_recognize_and_save_menu_use_selected_language(
     form, image_path, result, monkeypatch, tmp_path
 ):
     assert form.file_menu.entrycget(1, "label") == "Recognize"
-    assert form.file_menu.entrycget(2, "label") == "Save..."
+    assert form.file_menu.entrycget(2, "label") == "Save as"
     assert form.file_menu.entrycget(1, "state") == "disabled"
     assert form.file_menu.entrycget(2, "state") == "disabled"
     form.load_document(image_path)
@@ -567,8 +640,8 @@ def test_recognize_and_save_menu_use_selected_language(
     monkeypatch.setattr(
         "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
     )
-    form.file_menu.invoke(2)
-    assert "Identifier: 00123" in destination.read_text(encoding="utf-8")
+    form.save_menu.invoke(0)
+    assert "Identifier,00123" in destination.read_text(encoding="utf-8")
 
 
 def test_source_actions_and_zoom_layout(form):
@@ -587,6 +660,9 @@ def test_source_actions_and_zoom_layout(form):
     assert form.ocr_language_label.grid_info()["row"] == form.ocr_language_box.grid_info()["row"]
     assert form.stop_button.winfo_rootx() < form.exit_button.winfo_rootx()
     assert form.stop_button.winfo_rootx() < form.save_button.winfo_rootx()
+    assert form.delimiter_entry.winfo_rooty() >= (
+        form.save_button.winfo_rooty() + form.save_button.winfo_height()
+    )
     assert form.save_areas_checkbox.master == form.ocr_language_box.master
     assert form.save_areas_checkbox.grid_info()["row"] >= form.ocr_language_box.grid_info()["row"]
     assert form.save_areas_checkbox.winfo_rootx() + form.save_areas_checkbox.winfo_width() <= (

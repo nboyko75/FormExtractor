@@ -50,7 +50,7 @@ def test_localized_errors_preserve_context_and_technical_details():
     assert tr.error(ValueError("Output path must not overwrite the input document")) == (
         tr("output_overwrite")
     )
-    assert tr.error(ValueError("Choose a .txt or .json filename.")) == tr("extension_error")
+    assert tr.error(ValueError("Choose a .txt, .json or .xlsx filename.")) == tr("extension_error")
     assert (
         tr.error(ValueError("Native library failed"))
         == "Technische Details:\nNative library failed"

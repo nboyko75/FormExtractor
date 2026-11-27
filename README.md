@@ -1,5 +1,6 @@
 # FormExtractor
 
+FormExtractor app is the recognition tool to quick import data from scanned forms.
 FormExtractor recognizes text in scanned PDFs and images using **PaddleOCR PP-StructureV3**, running locally on CPU by default. It includes a desktop form, a command-line interface, and a Python API. Recognition does not use Ollama or a language-model server.
 
 ## Installation
