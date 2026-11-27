@@ -193,7 +193,7 @@ class MainForm:
         self.import_button.grid(row=0, column=0, sticky="nw", padx=(0, 8))
         self.import_tooltip = ToolTip(self.import_button, self.tr("import"))
         self.filename_label = ttk.Label(
-            source_header, textvariable=self.filename, width=1, justify="left"
+            source_header, textvariable=self.filename, anchor="w", justify="left"
         )
         self.filename_label.grid(row=0, column=1, sticky="ew")
         self.filename_label.bind(
@@ -202,18 +202,18 @@ class MainForm:
         )
         mask_controls = ttk.Frame(source_header)
         mask_controls.grid(row=0, column=2, sticky="w", padx=(8, 0))
-        ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=90).grid(
-            row=0, column=0, sticky="w", padx=(0, 4)
-        )
-        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=8)
-        self.mask_entry.grid(row=0, column=1, sticky="w")
         self.include_subfolders_checkbox = ttk.Checkbutton(
             mask_controls,
             text=self.tr("include_subfolders"),
             variable=self.include_subfolders,
             command=self._schedule_preferences_save,
         )
-        self.include_subfolders_checkbox.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        self.include_subfolders_checkbox.grid(row=0, column=0, sticky="w", padx=(0, 8))
+        ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=90).grid(
+            row=0, column=1, sticky="w", padx=(0, 4)
+        )
+        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=8)
+        self.mask_entry.grid(row=0, column=2, sticky="w")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
         self.exit_button.grid(row=0, column=3, padx=(4, 0))
@@ -373,11 +373,11 @@ class MainForm:
         actions = ttk.Frame(right)
         actions.grid(row=3, column=0, sticky="ew", pady=(4, 0))
         self.recognize_button = ttk.Button(
-            actions, text=self.tr("recognize"), command=self.recognize
+            actions, text=self.tr("recognize"), command=self.recognize, width=15
         )
         self.recognize_button.grid(row=0, column=0)
         self.stop_button = ttk.Button(
-            actions, text=self.tr("stop"), command=self.stop_recognition, width=0
+            actions, text=self.tr("stop"), command=self.stop_recognition, width=15
         )
         self.stop_button.grid(row=0, column=1, padx=4)
         self.save_button = ttk.Menubutton(actions, text=self.tr("save"))

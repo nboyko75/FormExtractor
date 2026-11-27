@@ -986,7 +986,7 @@ def test_include_subfolders_label_and_layout(desktop, tmp_path, language):
         checkbox = window.include_subfolders_checkbox
         entry = window.mask_entry
         assert checkbox.cget("text") == window.tr("include_subfolders")
-        assert checkbox.winfo_rootx() >= entry.winfo_rootx() + entry.winfo_width()
+        assert entry.winfo_rootx() >= checkbox.winfo_rootx() + checkbox.winfo_width()
         assert checkbox.grid_info()["row"] == entry.grid_info()["row"]
         header = checkbox.master.master
         assert checkbox.winfo_rootx() + checkbox.winfo_width() <= (
