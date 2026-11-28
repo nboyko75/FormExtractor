@@ -60,6 +60,8 @@ class MainForm:
         self.settings_form = None
         self.about_form = None
         self.source: Path | None = None
+        folder = self.preferences.get("recognition_folder")
+        self.recognition_folder = Path(folder) if isinstance(folder, str) and folder else None
         self.result: DocumentResult | BatchResult | None = None
         self.batch_sources = []
         self._batch_started = False
@@ -97,6 +99,7 @@ class MainForm:
         self.areas_split_initialized = False
         self.status = tk.StringVar(value=self.tr("start"))
         self.filename = tk.StringVar(value=self.tr("no_document"))
+        self.folder_path = tk.StringVar(value=str(self.recognition_folder or ""))
         self.page_label = tk.StringVar(value=self.tr("no_pages"))
 
         root.title("FormExtractor")
@@ -195,6 +198,7 @@ class MainForm:
         source_header = ttk.Frame(left)
         source_header.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         source_header.columnconfigure(1, weight=1)
+        source_header.columnconfigure(3, weight=2)
         self.import_icons = {
             disabled: import_icon(root, disabled=disabled) for disabled in (False, True)
         }
@@ -204,17 +208,29 @@ class MainForm:
             command=self.import_document,
         )
         self.import_button.grid(row=0, column=0, sticky="nw", padx=(0, 8))
-        self.import_tooltip = ToolTip(self.import_button, self.tr("import"))
+        self.import_tooltip = ToolTip(self.import_button, self.tr("select_template"))
         self.filename_label = ttk.Label(
-            source_header, textvariable=self.filename, anchor="w", justify="left"
+            source_header, textvariable=self.filename, anchor="w", justify="left", width=1
         )
         self.filename_label.grid(row=0, column=1, sticky="ew")
         self.filename_label.bind(
             "<Configure>",
             lambda event: self.filename_label.configure(wraplength=max(1, event.width)),
         )
+        self.select_folder_button = ttk.Button(
+            source_header, text=self.tr("select_folder"), command=self.select_folder
+        )
+        self.select_folder_button.grid(row=0, column=2, sticky="n", padx=8)
+        self.folder_path_label = ttk.Label(
+            source_header, textvariable=self.folder_path, anchor="w", justify="left", width=1
+        )
+        self.folder_path_label.grid(row=0, column=3, sticky="ew")
+        self.folder_path_label.bind(
+            "<Configure>",
+            lambda event: self.folder_path_label.configure(wraplength=max(1, event.width)),
+        )
         mask_controls = ttk.Frame(source_header)
-        mask_controls.grid(row=0, column=2, sticky="w", padx=(8, 0))
+        mask_controls.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
         self.include_subfolders_checkbox = ttk.Checkbutton(
             mask_controls,
             text=self.tr("include_subfolders"),
@@ -229,7 +245,7 @@ class MainForm:
         self.mask_entry.grid(row=0, column=2, sticky="w")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
-        self.exit_button.grid(row=0, column=3, padx=(4, 0))
+        self.exit_button.grid(row=0, column=4, sticky="n", padx=(4, 0))
         ToolTip(self.exit_button, self.tr("exit"))
         preview_frame = ttk.Frame(left)
         preview_frame.grid(row=2, column=0, sticky="nsew")
@@ -530,6 +546,7 @@ class MainForm:
         self._update_zoom_controls()
         for widget, enabled in [
             (self.import_button, not busy),
+            (self.select_folder_button, not busy),
             (self.save_areas_checkbox, not busy),
             (self.include_subfolders_checkbox, not busy),
             (self.recognize_button, can_recognize),
@@ -567,6 +584,20 @@ class MainForm:
         if selected:
             self.load_document(Path(selected))
 
+    def select_folder(self) -> None:
+        if self.job is not None:
+            return
+        selected = filedialog.askdirectory(
+            parent=self.root,
+            title=self.tr("select_folder"),
+            initialdir=str(self.recognition_folder) if self.recognition_folder else None,
+            mustexist=True,
+        )
+        if selected:
+            self.recognition_folder = Path(selected).resolve()
+            self.folder_path.set(str(self.recognition_folder))
+            self._persist_settings()
+
     def load_document(
         self, source: Path, *, page_number: int = 1, report_errors: bool = True
     ) -> None:
@@ -598,7 +629,10 @@ class MainForm:
         self.preview = preview
         self.reset_preview_view = True
         self.page_number, self.page_count = page_number, count
-        self.filename.set(str(source.resolve()))
+        self.filename.set(source.name)
+        if self.recognition_folder is None:
+            self.recognition_folder = source.resolve().parent
+            self.folder_path.set(str(self.recognition_folder))
         self.page_label.set(self.tr("page", number=page_number, count=count))
         self.result = None
         self.batch_sources = []
@@ -732,7 +766,10 @@ class MainForm:
             return
         try:
             sources = matching_files(
-                self.source, self.file_mask.get(), include_subfolders=self.include_subfolders.get()
+                self.source,
+                self.file_mask.get(),
+                folder=self.recognition_folder,
+                include_subfolders=self.include_subfolders.get(),
             )
             if not sources:
                 raise ExtractionError(self.tr("no_matches"))
@@ -992,6 +1029,9 @@ class MainForm:
             },
             "ocr_language": self.ocr_choices.get(self.ocr_language.get(), "en"),
             "file_mask": self.file_mask.get(),
+            "recognition_folder": (
+                str(self.recognition_folder) if self.recognition_folder is not None else None
+            ),
             "include_subfolders": self.include_subfolders.get(),
             "save_areas": self.save_areas.get(),
             "zoom_level": self.zoom_level,

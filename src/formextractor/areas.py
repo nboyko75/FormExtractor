@@ -90,11 +90,15 @@ def read_areas(value) -> list[RecognitionArea]:
     return sorted(result.values(), key=lambda area: area.number)
 
 
-def matching_files(source: Path, mask: str, *, include_subfolders: bool = False) -> list[Path]:
+def matching_files(
+    source: Path, mask: str, *, folder: Path | None = None, include_subfolders: bool = False
+) -> list[Path]:
     patterns = [pattern.strip() for pattern in mask.split(";") if pattern.strip()]
     if not patterns or any(any(char in pattern for char in "/\\:") for pattern in patterns):
         raise ExtractionError("Use filename masks such as *.pdf or *.png;*.jpg, without folders.")
-    folder = source.resolve().parent
+    folder = folder.resolve() if folder is not None else source.resolve().parent
+    if not folder.is_dir():
+        raise ExtractionError(f"Input folder does not exist: {folder}")
     candidates = folder.rglob("*") if include_subfolders else folder.iterdir()
     return sorted(
         (

@@ -290,6 +290,16 @@ def test_file_masks_are_local_case_insensitive_and_exclude_unsupported_files(tmp
             matching_files(tmp_path / "a.png", mask)
 
 
+@pytest.mark.parametrize("include_subfolders", [False, True])
+def test_selected_folder_missing_does_not_fall_back_to_template(tmp_path, include_subfolders):
+    source = tmp_path / "template.png"
+    source.touch()
+    with pytest.raises(ExtractionError, match="Input folder does not exist"):
+        matching_files(
+            source, "*", folder=tmp_path / "missing", include_subfolders=include_subfolders
+        )
+
+
 def test_file_masks_include_all_subfolders_only_when_enabled(tmp_path):
     source = tmp_path / "scan.png"
     source.touch()

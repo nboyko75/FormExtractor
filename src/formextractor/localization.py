@@ -4,6 +4,9 @@ from .settings import LANGUAGES
 
 TRANSLATIONS = {
     "en": {
+        "select_template": "select template",
+        "select_folder": "Select folder",
+        "input_folder_missing": "Input folder does not exist: {name}",
         "areas": "Areas",
         "area_serial_number": "Serial Number",
         "area_name": "Name",
@@ -112,6 +115,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "PDF page {number} has invalid dimensions",
     },
     "de": {
+        "select_template": "Vorlage auswählen",
+        "select_folder": "Ordner auswählen",
+        "input_folder_missing": "Eingabeordner existiert nicht: {name}",
         "areas": "Bereiche",
         "area_serial_number": "Laufende Nummer",
         "area_name": "Name",
@@ -231,6 +237,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "PDF-Seite {number} hat ungültige Abmessungen",
     },
     "fr": {
+        "select_template": "Sélectionner un modèle",
+        "select_folder": "Choisir un dossier",
+        "input_folder_missing": "Le dossier source n'existe pas : {name}",
         "areas": "Zones",
         "area_serial_number": "Numéro d’ordre",
         "area_name": "Nom",
@@ -350,6 +359,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "Les dimensions de la page PDF {number} sont invalides",
     },
     "es": {
+        "select_template": "Seleccionar plantilla",
+        "select_folder": "Seleccionar carpeta",
+        "input_folder_missing": "La carpeta de entrada no existe: {name}",
         "areas": "Áreas",
         "area_serial_number": "Número de orden",
         "area_name": "Nombre",
@@ -462,6 +474,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "La página PDF {number} tiene dimensiones no válidas",
     },
     "pt": {
+        "select_template": "Selecionar modelo",
+        "select_folder": "Selecionar pasta",
+        "input_folder_missing": "A pasta de entrada não existe: {name}",
         "areas": "Áreas",
         "area_serial_number": "Número de ordem",
         "area_name": "Nome",
@@ -574,6 +589,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "A página PDF {number} tem dimensões inválidas",
     },
     "it": {
+        "select_template": "Seleziona modello",
+        "select_folder": "Seleziona cartella",
+        "input_folder_missing": "La cartella di input non esiste: {name}",
         "areas": "Aree",
         "area_serial_number": "Numero progressivo",
         "area_name": "Nome",
@@ -688,6 +706,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "La pagina PDF {number} ha dimensioni non valide",
     },
     "uk": {
+        "select_template": "Вибрати шаблон",
+        "select_folder": "Вибрати папку",
+        "input_folder_missing": "Вхідна папка не існує: {name}",
         "areas": "Області",
         "area_serial_number": "Порядковий номер",
         "area_name": "Назва",
@@ -801,6 +822,9 @@ TRANSLATIONS = {
         "invalid_dimensions": "Сторінка PDF {number} має некоректні розміри",
     },
     "ru": {
+        "select_template": "Выбрать шаблон",
+        "select_folder": "Выбрать папку",
+        "input_folder_missing": "Входная папка не существует: {name}",
         "areas": "Области",
         "area_serial_number": "Порядковый номер",
         "area_name": "Название",
@@ -940,6 +964,7 @@ class Translator:
             "supported_inputs",
             "empty_document",
             "input_missing",
+            "input_folder_missing",
             "invalid_pdf",
             "invalid_image",
             "invalid_dimensions",

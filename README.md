@@ -36,9 +36,11 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   and language codes. English is selected initially; subsequent launches restore the selection.
   The selection is locked while
   recognition is running; a newly selected language may require downloading models.
-- **Import** sits immediately before the source file's full path above the preview. Long paths wrap
-  to fit the pane. Drag the raised 2 mm divider strip to resize the preview and results panes.
-  **Exit** sits next to **Save** in the right pane.
+- **Import**, with the hint **select template**, sits immediately before the template's short
+  filename above the preview. **Select folder** and the recognition folder's full path follow it.
+  The folder initially defaults to the template's folder; a chosen folder is remembered across
+  template changes and application restarts. Long paths wrap to fit the pane.
+  Drag the raised 2 mm divider strip to resize the preview and results panes.
 - **Text / Number / Date** groups on the left of the recognition-language row each have
   compact **+** (Add) and **−** (Remove) buttons. Add enables a crosshair; drag over the value to create a
   numbered rectangle labelled with its type. Text areas are red, numbers blue,
@@ -85,9 +87,9 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   The numeric recognizer is downloaded on
   first use if it is not already cached. Existing saved areas default to Text;
   newly selected types are saved with their coordinates and included in JSON results.
-- **File mask**, above the preview on the right, selects supported files in the imported
-  file's folder. Use `*.pdf`, `scan*.png`, or multiple masks such as `*.png;*.jpg`.
-  Matching is case-insensitive, alphabetical, and does not recurse into subfolders.
+- **File mask**, below the template and folder controls, selects supported files in the selected
+  recognition folder. Use `*.pdf`, `scan*.png`, or multiple masks such as `*.png;*.jpg`.
+  Matching is case-insensitive and alphabetical. Enable **Include subfolders** to search recursively.
   The default `*` matches all supported documents and images in that folder.
 - **Recognize** requires at least one area. It first aligns the surrounding form on the
   corresponding page of every matching file, allowing rotation, movement, and changes

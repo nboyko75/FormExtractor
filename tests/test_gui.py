@@ -103,7 +103,8 @@ def test_import_button_preview_and_initial_states(form, image_path, monkeypatch)
     )
     form.import_button.invoke()
     assert form.source == image_path
-    assert form.filename.get() == str(image_path.resolve())
+    assert form.filename.get() == image_path.name
+    assert form.folder_path.get() == str(image_path.parent.resolve())
     assert form.preview.size == (120, 80)
     assert form.page_label.get() == "Page 1 of 1"
     assert form.recognize_button.instate(["disabled"])
@@ -488,7 +489,8 @@ def test_localized_desktop_dialogs_and_file_filters(desktop, tmp_path, monkeypat
         assert window.menu.entrycget(0, "label") == tr("file")
         assert window.import_button.cget("text") == ""
         assert window.import_button.cget("image")
-        assert window.import_tooltip.text == tr("import")
+        assert window.import_tooltip.text == tr("select_template")
+        assert window.select_folder_button.cget("text") == tr("select_folder")
         assert window.status.get() == tr("start")
         dialogs = []
         monkeypatch.setattr(
@@ -944,7 +946,9 @@ def test_area_deletion_renumbers_all_pages_and_grid(form, tmp_path, from_panel):
     assert [(area.number, area.page) for area in form.area_editor.areas] == [(1, 2)]
 
 
-def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, image_path):
+def test_window_language_mask_and_templates_survive_reopen(
+    desktop, tmp_path, image_path, monkeypatch
+):
     preferences = tmp_path / "persistent.json"
     root = tk.Toplevel(desktop)
     window = MainForm(root, preferences_path=preferences)
@@ -952,6 +956,12 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
     root.update()
     window.load_document(image_path)
     draw_area(window)
+    folder = tmp_path / "recognition inputs"
+    folder.mkdir()
+    monkeypatch.setattr(
+        "formextractor.mainform.filedialog.askdirectory", lambda **kwargs: str(folder)
+    )
+    window.select_folder_button.invoke()
     window.ocr_language.set(
         next(label for label, code in window.ocr_choices.items() if code == "uk")
     )
@@ -974,6 +984,9 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
         assert root.geometry() == geometry
         assert reopened.ocr_choices[reopened.ocr_language.get()] == "uk"
         assert reopened.file_mask.get() == "scan*.png"
+        assert reopened.recognition_folder == folder
+        assert reopened.folder_path.get() == str(folder)
+        assert reopened.filename.get() == image_path.name
         assert reopened.include_subfolders.get() is True
         assert reopened.save_areas.get() is True
         assert reopened.zoom_level == zoom
@@ -1088,6 +1101,51 @@ def test_unavailable_last_document_keeps_saved_areas(desktop, tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("include_subfolders", [False, True])
+def test_selected_folder_drives_recognition(
+    form, image_path, tmp_path, monkeypatch, include_subfolders
+):
+    from formextractor.settings import load_settings
+
+    folder = tmp_path / "batch"
+    nested = folder / "nested"
+    nested.mkdir(parents=True)
+    first = folder / "input.png"
+    second = nested / "input2.png"
+    for path in (first, second, folder / "ignored.png"):
+        path.write_bytes(image_path.read_bytes())
+    form.load_document(image_path)
+    dialogs = []
+
+    def choose_folder(**kwargs):
+        dialogs.append(kwargs)
+        return str(folder)
+
+    monkeypatch.setattr("formextractor.mainform.filedialog.askdirectory", choose_folder)
+    form.select_folder_button.invoke()
+    assert dialogs[0]["mustexist"] is True
+    assert form.folder_path.get() == str(folder)
+    assert load_settings(form.preferences_path)["recognition_folder"] == str(folder)
+    # Replacing the template must preserve the separately selected batch folder.
+    form.load_document(image_path)
+    add_test_area(form)
+    form.file_mask.set("input*.png")
+    form.include_subfolders.set(include_subfolders)
+    form.job_factory = FakeJob
+    form.recognize()
+    assert form.job.source == str(image_path)
+    expected = [str(first), str(second)] if include_subfolders else [str(first)]
+    assert form.job.options["sources"] == expected
+    assert form.select_folder_button.instate(["disabled"])
+    form.select_folder()
+    assert len(dialogs) == 1
+    form.stop_recognition()
+    assert form.select_folder_button.instate(["!disabled"])
+    monkeypatch.setattr("formextractor.mainform.filedialog.askdirectory", lambda **kwargs: "")
+    form.select_folder_button.invoke()
+    assert form.recognition_folder == folder
+
+
+@pytest.mark.parametrize("include_subfolders", [False, True])
 def test_recognition_uses_include_subfolders_checkbox(
     form, image_path, tmp_path, include_subfolders
 ):
@@ -1126,6 +1184,17 @@ def test_include_subfolders_label_and_layout(desktop, tmp_path, language):
         assert entry.winfo_rootx() >= checkbox.winfo_rootx() + checkbox.winfo_width()
         assert checkbox.grid_info()["row"] == entry.grid_info()["row"]
         header = checkbox.master.master
+        folder_button = window.select_folder_button
+        folder_label = window.folder_path_label
+        assert folder_button.winfo_rootx() >= (
+            window.filename_label.winfo_rootx() + window.filename_label.winfo_width()
+        )
+        assert folder_label.winfo_rootx() >= (
+            folder_button.winfo_rootx() + folder_button.winfo_width()
+        )
+        assert folder_label.winfo_rootx() + folder_label.winfo_width() <= (
+            window.exit_button.winfo_rootx()
+        )
         assert checkbox.winfo_rootx() + checkbox.winfo_width() <= (
             header.winfo_rootx() + header.winfo_width()
         )
