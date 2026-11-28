@@ -107,11 +107,16 @@ def _exception_details(exc: BaseException) -> str:
 
 
 class PaddleTextDetector:
-    """Find text polygons for exclusion from image matching, without reading text."""
+    """Find text geometry and separate likely handwriting from printed anchors."""
 
     def __init__(self, *, device: str = "cpu") -> None:
         self.device = device
         self._detector = None
+
+    def detect_regions(self, image: Image.Image):
+        from .text_regions import classify_text_regions
+
+        return classify_text_regions(image, self.detect(image))
 
     def detect(self, image: Image.Image):
         _ensure_standard_streams()

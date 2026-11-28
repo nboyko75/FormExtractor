@@ -168,6 +168,7 @@ def recognize_batch(
     analyze_area = getattr(layout, "analyze_area", layout.analyze)
     if text_detector is None:
         text_detector = PaddleTextDetector()
+    detect_regions = getattr(text_detector, "detect_regions", text_detector.detect)
     required_pages = {area.page for area in ordered}
     templates = {}
     template_errors = {}
@@ -175,7 +176,7 @@ def recognize_batch(
         with closing(iter_pages(Path(source))) as pages:
             for page in pages:
                 text_regions = (
-                    text_detector.detect(page.image) if page.number in required_pages else ()
+                    detect_regions(page.image) if page.number in required_pages else ()
                 )
                 reference = (
                     PageTemplate(page.image, text_regions=text_regions)
@@ -206,7 +207,7 @@ def recognize_batch(
                     seen.add(page.number)
                     if page.number not in required_pages:
                         continue
-                    matcher = PageMatcher(page.image, text_regions=text_detector.detect(page.image))
+                    matcher = PageMatcher(page.image, text_regions=detect_regions(page.image))
                     for index, area in enumerate(ordered):
                         if area.page != page.number:
                             continue
@@ -217,7 +218,7 @@ def recognize_batch(
                             if template is None:
                                 raise ExtractionError(f"Missing template page: {area.page}")
                             with (
-                                matcher.crop(template) as matched_crop,
+                                matcher.crop(template, prefer_handwriting=True) as matched_crop,
                                 remove_area_borders(matched_crop) as crop,
                             ):
                                 if save_areas:

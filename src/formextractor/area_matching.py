@@ -6,6 +6,7 @@ from PIL import Image
 
 from .errors import ExtractionError
 from .form_alignment import RuledPage
+from .text_regions import TextRegions, table_border_mask
 
 
 def _nontext_mask(shape, text_regions) -> np.ndarray:
@@ -22,6 +23,17 @@ def _nontext_mask(shape, text_regions) -> np.ndarray:
         cv2.fillPoly(mask, [np.rint(points).astype(np.int32)], 0)
     # Exclude antialiased pixels just outside the detected boundary as well.
     return cv2.erode(mask, np.ones((3, 3), dtype=np.uint8))
+
+
+def _matching_mask(gray, text_regions):
+    if not isinstance(text_regions, TextRegions):
+        return _nontext_mask(gray.shape, text_regions)
+    mask = _nontext_mask(gray.shape, text_regions.excluded)
+    # Text detection can include a cell edge. Keep verified grid segments as
+    # anchors even inside those boxes; printed labels are already unmasked.
+    if text_regions.excluded:
+        mask[table_border_mask(gray) != 0] = 255
+    return mask
 
 
 def _features(gray, mask, count):
@@ -79,7 +91,7 @@ class PageTemplate:
 
     def __init__(self, page: Image.Image, *, text_regions=()) -> None:
         self.gray = cv2.cvtColor(np.asarray(page), cv2.COLOR_RGB2GRAY)
-        self.mask = _nontext_mask(self.gray.shape, text_regions)
+        self.mask = _matching_mask(self.gray, text_regions)
         self.features = None
         self.ruled_page = None
 
@@ -104,24 +116,41 @@ class AreaTemplate:
 class PageMatcher:
     def __init__(self, image: Image.Image, *, text_regions=()) -> None:
         self.rgb = np.asarray(image)
+        self.crop_pixels = (
+            np.dstack((self.rgb, text_regions.handwriting))
+            if isinstance(text_regions, TextRegions) else self.rgb
+        )
         self.gray = cv2.cvtColor(self.rgb, cv2.COLOR_RGB2GRAY)
-        self.mask = _nontext_mask(self.gray.shape, text_regions)
+        self.mask = _matching_mask(self.gray, text_regions)
         self.has_text = not np.all(self.mask)
         self.features = None
         self.ruled_page = None
         self.alignments = {}
 
-    def crop(self, template: AreaTemplate) -> Image.Image:
+    def crop(self, template: AreaTemplate, *, prefer_handwriting=False) -> Image.Image:
+        """Align all pixels together, then select handwriting within this area only."""
+        with self._crop(template) as crop:
+            pixels = np.asarray(crop)
+            rgb = pixels[:, :, :3].copy()
+            if prefer_handwriting and pixels.shape[2] == 4:
+                selected = pixels[:, :, 3] >= 128
+                ink = np.min(rgb, axis=2) < 210
+                if np.count_nonzero(selected & ink) >= 3:
+                    rgb[~selected] = 255
+            return Image.fromarray(rgb)
+
+    def _crop(self, template: AreaTemplate) -> Image.Image:
         # Identical pages (including changed resolution and quarter turns) have
         # a known alignment, even when the selected area itself is blank.
-        # With detected text, this shortcut could use letters as alignment cues.
+        # Excluded handwriting/unknown text must not influence this shortcut.
         for turns in range(4) if not (self.has_text or template.has_text) else ():
             oriented = np.rot90(self.rgb, turns)
             thumbnail = cv2.resize(oriented, (128, 128), interpolation=cv2.INTER_AREA)
             if np.array_equal(thumbnail, template.page_thumbnail):
                 h, w = oriented.shape[:2]
                 x1, y1, x2, y2 = template.area.pixel_box(w, h)
-                return Image.fromarray(oriented[y1:y2, x1:x2].copy())
+                pixels = np.rot90(self.crop_pixels, turns)
+                return Image.fromarray(pixels[y1:y2, x1:x2].copy())
         reference = template.reference
         if reference not in self.alignments:
             alignment = self._page_alignment(reference)
@@ -132,7 +161,7 @@ class PageMatcher:
         if alignment is not None:
             turns, transform = alignment
             if turns is not None:
-                oriented = np.rot90(self.rgb, turns)
+                oriented = np.rot90(self.crop_pixels, turns)
                 h, w = oriented.shape[:2]
                 x1, y1, x2, y2 = template.area.pixel_box(w, h)
                 return Image.fromarray(oriented[y1:y2, x1:x2].copy())
@@ -152,8 +181,8 @@ class PageMatcher:
         raise ExtractionError("No reliable image match found")
 
     def _page_alignment(self, reference):
-        # Compare all visible page structure, never the text or the shapes of
-        # text masks. This also handles same-page recognition of text-only cells.
+        # Compare stable page structure and printed labels, never excluded text
+        # or the shapes of its masks. This also handles narrow text-only cells.
         candidates = []
         h, w = reference.gray.shape
         factor = min(1.0, 1000 / max(h, w))
@@ -294,7 +323,7 @@ class PageMatcher:
             output_size = (max(1, round(w * sx)), max(1, round(h * sy)))
             inverse = np.diag([sx, sy, 1.0]) @ np.linalg.inv(transform)
             upright = cv2.warpPerspective(
-                self.rgb,
+                self.crop_pixels,
                 inverse,
                 output_size,
                 flags=cv2.INTER_CUBIC,
@@ -306,7 +335,8 @@ class PageMatcher:
         output_size = (max(1, round(w * scale)), max(1, round(h * scale)))
         inverse = cv2.invertAffineTransform(transform) * scale
         upright = cv2.warpAffine(
-            self.rgb, inverse, output_size, flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE
+            self.crop_pixels, inverse, output_size,
+            flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE
         )
         return Image.fromarray(upright)
 
@@ -361,7 +391,7 @@ class PageMatcher:
         if best is None:
             return None
         _, turns, x, y, size = best
-        oriented = np.rot90(self.rgb, turns)
+        oriented = np.rot90(self.crop_pixels, turns)
         left, top = round(x / search_scale), round(y / search_scale)
         right, bottom = round((x + size[0]) / search_scale), round((y + size[1]) / search_scale)
         return Image.fromarray(oriented[top:bottom, left:right].copy())

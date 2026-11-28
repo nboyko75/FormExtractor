@@ -66,6 +66,13 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   Text, Number, or Date area, long table/cell borders are removed from a copy of the
   matched crop. Its dimensions stay unchanged, and strokes crossing a rule are
   interpolated to avoid cutting off handwriting below the cell border.
+  Each matched area is checked for likely handwriting. When found, recognition
+  receives only the handwriting; printed labels in that area remain available
+  for locating the area but are omitted from its recognized value. Areas without
+  detected handwriting retain normal printed-text recognition. This separation
+  uses ink colour and character-shape regularity, not a trained handwriting
+  classifier: faint writing, short values, unusual fonts, and overlapping black
+  handwriting/print can remain ambiguous or be misclassified.
   If a selected text area is empty,
   narrow single-line fields are retried directly with the same language's recognizer
   after removing edge rules and adding margins. Grayscale and binary readings must
@@ -102,18 +109,21 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   a fallback uses the internal ruling to align the form. Successful existing
   alignments are kept as they are.
   All selected areas use that shared alignment, so small or repeated table
-  cells keep their positions. Detected text is excluded from image matching; borders
-  and graphics establish alignment even when field values change. If page alignment
+  cells keep their positions. Likely printed labels, table borders, and graphics
+  establish alignment; handwriting and unclassified text are excluded from matching.
+  Long intersecting table rules are retained even when text detection boxes overlap
+  them. If page alignment
   cannot be verified, individual areas are matched using their own visual detail.
-  Matched crops retain their original text
-  and are rotated back to the template's orientation for recognition with the selected
+  Matched crops are rotated back to the template's orientation, then handwriting
+  is selected separately within each area for recognition with the selected
   language. Results appear after each area, then processing
   continues through the remaining areas and files. Unmatched areas are reported as errors
   without stopping the batch. Text-only, small, or repetitive regions need enough
   surrounding form structure to establish page alignment. Recognition runs in a
   separate process, and the status bar displays the file currently being processed.
 - **Save areas**, on the right of the recognition-language row, saves the matched crops after
-  border cleanup, as supplied to recognition, after each file finishes recognition.
+  handwriting selection and border cleanup, as supplied to recognition, after each file finishes
+  recognition.
   The checkbox wraps below that row in narrow panes.
   One PNG is written in an automatically created `areas` subfolder, for example `areas/invoice_areas.png`
   for `invoice.pdf`. Crops are stacked in area-number order, including matches from different

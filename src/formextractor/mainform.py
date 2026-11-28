@@ -238,7 +238,7 @@ class MainForm:
         ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=60).grid(
             row=0, column=1, sticky="w", padx=(0, 4)
         )
-        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=10)
+        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=12)
         self.mask_entry.grid(row=0, column=2, sticky="w")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
