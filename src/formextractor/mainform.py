@@ -207,45 +207,42 @@ class MainForm:
             image=(self.import_icons[False], "disabled", self.import_icons[True]),
             command=self.import_document,
         )
-        self.import_button.grid(row=0, column=0, sticky="nw", padx=(0, 8))
+        self.import_button.grid(row=0, column=0, padx=(0, 4))
         self.import_tooltip = ToolTip(self.import_button, self.tr("select_template"))
         self.filename_label = ttk.Label(
             source_header, textvariable=self.filename, anchor="w", justify="left", width=1
         )
         self.filename_label.grid(row=0, column=1, sticky="ew")
-        self.filename_label.bind(
-            "<Configure>",
-            lambda event: self.filename_label.configure(wraplength=max(1, event.width)),
-        )
+        self.filename_tooltip = ToolTip(self.filename_label, self.filename.get())
         self.select_folder_button = ttk.Button(
-            source_header, text=self.tr("select_folder"), command=self.select_folder
+            source_header,
+            image=(self.import_icons[False], "disabled", self.import_icons[True]),
+            command=self.select_folder,
         )
-        self.select_folder_button.grid(row=0, column=2, sticky="n", padx=8)
+        self.select_folder_button.grid(row=0, column=2, padx=4)
+        self.select_folder_tooltip = ToolTip(self.select_folder_button, self.tr("select_folder"))
         self.folder_path_label = ttk.Label(
             source_header, textvariable=self.folder_path, anchor="w", justify="left", width=1
         )
         self.folder_path_label.grid(row=0, column=3, sticky="ew")
-        self.folder_path_label.bind(
-            "<Configure>",
-            lambda event: self.folder_path_label.configure(wraplength=max(1, event.width)),
-        )
+        self.folder_path_tooltip = ToolTip(self.folder_path_label, self.folder_path.get())
         mask_controls = ttk.Frame(source_header)
-        mask_controls.grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        mask_controls.grid(row=0, column=4, sticky="w", padx=(4, 0))
         self.include_subfolders_checkbox = ttk.Checkbutton(
             mask_controls,
             text=self.tr("include_subfolders"),
             variable=self.include_subfolders,
             command=self._schedule_preferences_save,
         )
-        self.include_subfolders_checkbox.grid(row=0, column=0, sticky="w", padx=(0, 8))
-        ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=90).grid(
+        self.include_subfolders_checkbox.grid(row=0, column=0, sticky="w", padx=(0, 4))
+        ttk.Label(mask_controls, text=self.tr("file_mask"), wraplength=60).grid(
             row=0, column=1, sticky="w", padx=(0, 4)
         )
-        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=8)
+        self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=10)
         self.mask_entry.grid(row=0, column=2, sticky="w")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
-        self.exit_button.grid(row=0, column=4, sticky="n", padx=(4, 0))
+        self.exit_button.grid(row=0, column=5, padx=(4, 0))
         ToolTip(self.exit_button, self.tr("exit"))
         preview_frame = ttk.Frame(left)
         preview_frame.grid(row=2, column=0, sticky="nsew")
@@ -596,6 +593,7 @@ class MainForm:
         if selected:
             self.recognition_folder = Path(selected).resolve()
             self.folder_path.set(str(self.recognition_folder))
+            self.folder_path_tooltip.text = self.folder_path.get()
             self._persist_settings()
 
     def load_document(
@@ -630,9 +628,11 @@ class MainForm:
         self.reset_preview_view = True
         self.page_number, self.page_count = page_number, count
         self.filename.set(source.name)
+        self.filename_tooltip.text = source.name
         if self.recognition_folder is None:
             self.recognition_folder = source.resolve().parent
             self.folder_path.set(str(self.recognition_folder))
+            self.folder_path_tooltip.text = self.folder_path.get()
         self.page_label.set(self.tr("page", number=page_number, count=count))
         self.result = None
         self.batch_sources = []

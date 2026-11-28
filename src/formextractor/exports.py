@@ -8,7 +8,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
-from .areas import BatchResult, batch_text
+from .areas import BatchResult, batch_headers, batch_text
 
 
 def export_rows(result, text: str, tr) -> list[list[str | None]]:
@@ -17,9 +17,7 @@ def export_rows(result, text: str, tr) -> list[list[str | None]]:
         # line breaks and pads cells, whereas exports should retain the data.
         if text == batch_text(result, tr):
             errors = any(row.error for row in result.rows)
-            header = [tr("file")] + [tr("area_number", number=n) for n in result.columns]
-            if errors:
-                header.append(tr("batch_error"))
+            header = batch_headers(result, tr)
             return [header] + [
                 [Path(row.file).name, *row.values] + ([row.error] if errors else [])
                 for row in result.rows

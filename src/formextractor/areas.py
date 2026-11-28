@@ -274,6 +274,17 @@ def recognize_batch(
     )
 
 
+def batch_headers(result: BatchResult, tr) -> list[str]:
+    """Use template names in column order, with localized defaults for unnamed areas."""
+    names = {area.number: area.name for area in result.areas}
+    headers = [tr("file")] + [
+        names[number] or tr("area_number", number=number) for number in result.columns
+    ]
+    if any(row.error for row in result.rows):
+        headers.append(tr("batch_error"))
+    return headers
+
+
 def batch_text(result: BatchResult, tr) -> str:
     """An editable Markdown table with multiline values flattened to one row per file."""
 
@@ -288,10 +299,8 @@ def batch_text(result: BatchResult, tr) -> str:
             .replace("\t", "\\t")
         )
 
-    columns = [tr("file")] + [tr("area_number", number=number) for number in result.columns]
+    columns = batch_headers(result, tr)
     errors = any(row.error for row in result.rows)
-    if errors:
-        columns.append(tr("batch_error"))
     table = [columns, ["---"] * len(columns)]
     for row in result.rows:
         values = [Path(row.file).name, *row.values]

@@ -490,7 +490,9 @@ def test_localized_desktop_dialogs_and_file_filters(desktop, tmp_path, monkeypat
         assert window.import_button.cget("text") == ""
         assert window.import_button.cget("image")
         assert window.import_tooltip.text == tr("select_template")
-        assert window.select_folder_button.cget("text") == tr("select_folder")
+        assert window.select_folder_button.cget("text") == ""
+        assert window.select_folder_button.cget("image")
+        assert window.select_folder_tooltip.text == tr("select_folder")
         assert window.status.get() == tr("start")
         dialogs = []
         monkeypatch.setattr(
@@ -1186,6 +1188,7 @@ def test_include_subfolders_label_and_layout(desktop, tmp_path, language):
         header = checkbox.master.master
         folder_button = window.select_folder_button
         folder_label = window.folder_path_label
+        assert {child.grid_info()["row"] for child in header.winfo_children()} == {0}
         assert folder_button.winfo_rootx() >= (
             window.filename_label.winfo_rootx() + window.filename_label.winfo_width()
         )
@@ -1209,8 +1212,9 @@ def test_include_subfolders_label_and_layout(desktop, tmp_path, language):
         window._shutdown()
 
 
+@pytest.mark.parametrize("area_name", [None, "Invoice total"])
 def test_masked_batch_request_displays_and_saves_tabular_results(
-    form, image_path, tmp_path, monkeypatch
+    form, image_path, tmp_path, monkeypatch, area_name
 ):
     from formextractor.areas import BatchResult, BatchRow
 
@@ -1220,6 +1224,13 @@ def test_masked_batch_request_displays_and_saves_tabular_results(
     (tmp_path / "ignore.png").write_bytes(image_path.read_bytes())
     form.file_mask.set("scan*.png")
     form.save_areas.set(True)
+    if area_name:
+        form.root.deiconify()
+        form.areas_panel.refresh()
+        form.root.update()
+        form.areas_panel.begin_edit(str(id(form.area_editor.areas[0])), "name")
+        form.areas_panel.cell_editor.delete(0, "end")
+        form.areas_panel.cell_editor.insert(0, area_name)
     form.job_factory = FakeJob
     form.recognize()
     job = form.job
@@ -1242,7 +1253,7 @@ def test_masked_batch_request_displays_and_saves_tabular_results(
     form.root.after_cancel(form.poll_id)
     form._poll_job()
     header = form.text_editor.get("1.0", "1.end")
-    assert [cell.strip() for cell in header.split("|")[1:-1]] == ["File", "Area 1"]
+    assert [cell.strip() for cell in header.split("|")[1:-1]] == ["File", area_name or "Area 1"]
     assert "| scan2.png | value" in form.text_editor.get("1.0", "end")
     assert json.loads(form.json_editor.get("1.0", "end"))["columns"] == [1]
     assert "2 file(s)" in form.status.get()

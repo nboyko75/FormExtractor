@@ -39,7 +39,9 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 - **Import**, with the hint **select template**, sits immediately before the template's short
   filename above the preview. **Select folder** and the recognition folder's full path follow it.
   The folder initially defaults to the template's folder; a chosen folder is remembered across
-  template changes and application restarts. Long paths wrap to fit the pane.
+  template changes and application restarts. The folder button uses an open-folder icon with a
+  **Select folder** hint. Filename and folder labels shrink to keep all controls on one row,
+  ending with **Exit**; hover over either label to read its full value.
   Drag the raised 2 mm divider strip to resize the preview and results panes.
 - **Text / Number / Date** groups on the left of the recognition-language row each have
   compact **+** (Add) and **−** (Remove) buttons. Add enables a crosshair; drag over the value to create a
@@ -50,6 +52,7 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   Press Escape or click the active button again to return to dragging/panning.
   On narrow windows, page navigation wraps below the zoom controls.
 - **Areas**, below the recognition results, lists every area's serial number, name, and type.
+  Edited area names become column headers in the recognition text table and exported tables.
   Double-click a Name or Type cell to edit it; names default to **Area N**, and types are
   **Text**, **Number**, or **Date**. Serial numbers are read-only. Select a row and use
   **↑ / ↓** to change recognition order; numbers stay sequential. Names, types, and order
@@ -87,7 +90,7 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   The numeric recognizer is downloaded on
   first use if it is not already cached. Existing saved areas default to Text;
   newly selected types are saved with their coordinates and included in JSON results.
-- **File mask**, below the template and folder controls, selects supported files in the selected
+- **File mask**, after the template and folder controls, selects supported files in the selected
   recognition folder. Use `*.pdf`, `scan*.png`, or multiple masks such as `*.png;*.jpg`.
   Matching is case-insensitive and alphabetical. Enable **Include subfolders** to search recursively.
   The default `*` matches all supported documents and images in that folder.
