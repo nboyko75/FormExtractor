@@ -23,6 +23,35 @@ class AreaEditor:
         canvas.bind("<Motion>", self.pointer)
         canvas.bind("<Leave>", lambda event: canvas.delete("remove_pointer"))
 
+    def renumber(self) -> None:
+        for number, area in enumerate(self.areas, start=1):
+            area.number = number
+
+    def move(self, area, direction: int) -> None:
+        if not self.enabled or direction not in (-1, 1):
+            return
+        index = next((i for i, item in enumerate(self.areas) if item is area), None)
+        if index is None or not 0 <= index + direction < len(self.areas):
+            return
+        self.areas[index], self.areas[index + direction] = (
+            self.areas[index + direction],
+            self.areas[index],
+        )
+        self.renumber()
+        self.render()
+        self.changed()
+
+    def remove(self, area) -> None:
+        if not self.enabled:
+            return
+        index = next((i for i, item in enumerate(self.areas) if item is area), None)
+        if index is None:
+            return
+        del self.areas[index]
+        self.renumber()
+        self.render()
+        self.changed()
+
     def set_mode(self, mode, kind="text") -> None:
         if kind not in AREA_KINDS:
             raise ValueError(f"Unknown area type: {kind}")
@@ -81,9 +110,7 @@ class AreaEditor:
                     and area.x1 <= x <= area.x2
                     and area.y1 <= y <= area.y2
                 ):
-                    self.areas.remove(area)
-                    self.render()
-                    self.changed()
+                    self.remove(area)
                     break
         elif self.mode is None:
             self.canvas.scan_mark(event.x, event.y)

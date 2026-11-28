@@ -44,9 +44,15 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   numbered rectangle labelled with its type. Text areas are red, numbers blue,
   and dates green. Drawings work at any zoom; very small accidental drags are ignored.
   Areas belong to the currently displayed page. Remove deletes only the chosen type
-  on that page, even when areas overlap. Remaining area numbers stay unchanged.
+  on that page, even when areas overlap. Remaining areas are renumbered sequentially across all pages.
   Press Escape or click the active button again to return to dragging/panning.
   On narrow windows, page navigation wraps below the zoom controls.
+- **Areas**, below the recognition results, lists every area's serial number, name, and type.
+  Double-click a Name or Type cell to edit it; names default to **Area N**, and types are
+  **Text**, **Number**, or **Date**. Serial numbers are read-only. Select a row and use
+  **↑ / ↓** to change recognition order; numbers stay sequential. Names, types, and order
+  are saved with the document's areas. Drag the divider above Areas to resize the panel;
+  both divider positions are restored when the application reopens.
 - **Number** areas restrict character decoding to digits, decimal points/commas,
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
   Select a single value per number/date area. These types use PP-OCRv5's text

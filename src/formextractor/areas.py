@@ -25,6 +25,7 @@ from .schema import StrictModel
 
 class RecognitionArea(StrictModel):
     number: int = Field(ge=1)
+    name: str | None = None
     page: int = Field(ge=1)
     kind: AreaKind = "text"
     x1: float = Field(ge=0, le=1, allow_inf_nan=False)
@@ -211,9 +212,10 @@ def recognize_batch(
                             template = templates.get(area.number)
                             if template is None:
                                 raise ExtractionError(f"Missing template page: {area.page}")
-                            with matcher.crop(template) as matched_crop, remove_area_borders(
-                                matched_crop
-                            ) as crop:
+                            with (
+                                matcher.crop(template) as matched_crop,
+                                remove_area_borders(matched_crop) as crop,
+                            ):
                                 if save_areas:
                                     crops[area.number] = crop.copy()
                                 # Date-part segmentation uses the original box to

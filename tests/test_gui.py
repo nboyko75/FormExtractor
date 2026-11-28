@@ -735,7 +735,7 @@ def test_typed_areas_switch_modes_remove_only_the_selected_type_and_persist(form
     form.canvas.event_generate("<ButtonPress-1>", **area_point(form, 0.3, 0.4))
     assert [(area.number, area.kind) for area in form.area_editor.areas] == [
         (1, "text"),
-        (3, "date"),
+        (2, "date"),
     ]
     assert form.area_buttons["number", "remove"].instate(["disabled"])
     assert form.area_editor.mode is None
@@ -779,15 +779,15 @@ def test_draw_zoom_remove_and_restore_areas(form, image_path, tmp_path):
     assert form.canvas.cget("cursor") == "arrow"
     assert form.canvas.find_withtag("remove_pointer")
     form.canvas.event_generate("<ButtonPress-1>", **area_point(form, 0.3, 0.4))
-    assert [area.number for area in form.area_editor.areas] == [2]
+    assert [area.number for area in form.area_editor.areas] == [1]
     stored = load_settings(form.preferences_path)["files"][source_key(image_path)]["areas"]
-    assert [area["number"] for area in stored] == [2]
+    assert [area["number"] for area in stored] == [1]
     other = tmp_path / "other.png"
     other.write_bytes(image_path.read_bytes())
     form.load_document(other)
     assert not form.area_editor.areas
     form.load_document(image_path)
-    assert [area.number for area in form.area_editor.areas] == [2]
+    assert [area.number for area in form.area_editor.areas] == [1]
     assert len(form.canvas.find_withtag("areas")) == 2
 
 
@@ -812,6 +812,138 @@ def test_areas_are_page_specific_and_drag_is_clamped(form, tmp_path):
     assert len(form.canvas.find_withtag("areas")) == 2
 
 
+def test_areas_grid_edits_moves_and_restores_template(form, image_path):
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(image_path)
+    for kind in ("text", "number", "date"):
+        draw_area(form, kind=kind)
+    form.root.update()
+    panel = form.areas_panel
+    tree = panel.tree
+    first, second, third = form.area_editor.areas
+    assert [tree.heading(column, "text") for column in tree["columns"]] == [
+        "Serial Number",
+        "Name",
+        "Type",
+    ]
+    assert [tree.item(row, "values") for row in tree.get_children()] == [
+        ("1", "Area 1", "Text"),
+        ("2", "Area 2", "Number"),
+        ("3", "Area 3", "Date"),
+    ]
+    assert panel.winfo_rooty() > form.notebook.winfo_rooty() + form.notebook.winfo_height()
+    panel.begin_edit(str(id(first)), "number")
+    assert panel.cell_editor is None
+    panel.begin_edit(str(id(first)), "name")
+    form.root.update()
+    assert panel.cell_editor is not None
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "Invoice total")
+    panel.finish_edit()
+    assert first.name == "Invoice total"
+    form.root.update()
+    panel.begin_edit(str(id(first)), "kind")
+    combo = panel.cell_editor
+    combo.tk.call("ttk::combobox::Post", str(combo))
+    form.root.update()
+    assert panel.cell_editor is combo
+    combo.tk.call("ttk::combobox::Unpost", str(combo))
+    panel.cell_editor.current(1)
+    panel.cell_editor.event_generate("<<ComboboxSelected>>")
+    assert first.kind == "number"
+    assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Number"
+    panel.down_button.invoke()
+    assert form.area_editor.areas == [second, first, third]
+    assert [area.number for area in form.area_editor.areas] == [1, 2, 3]
+    assert panel.selected_area() is first
+    assert tree.item(str(id(first)), "values") == ("2", "Invoice total", "Number")
+    panel.up_button.invoke()
+    assert form.area_editor.areas == [first, second, third]
+    assert panel.up_button.instate(["disabled"])
+    panel.down_button.invoke()
+    expected = [area.model_dump() for area in form.area_editor.areas]
+    form.load_document(image_path)
+    assert [area.model_dump() for area in form.area_editor.areas] == expected
+    assert [tree.item(row, "values") for row in tree.get_children()] == [
+        ("1", "Area 1", "Number"),
+        ("2", "Invoice total", "Number"),
+        ("3", "Area 3", "Date"),
+    ]
+
+
+def test_area_edits_cancel_and_lock_during_recognition(form, image_path):
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(image_path)
+    draw_area(form)
+    draw_area(form, kind="date")
+    form.root.update()
+    panel = form.areas_panel
+    first = form.area_editor.areas[0]
+    row = str(id(first))
+    panel.begin_edit(row, "name")
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "Discard me")
+    panel._end_edit(commit=False)
+    assert first.name is None
+    panel.begin_edit(row, "name")
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "Keep me")
+    form.job_factory = FakeJob
+    form.recognize()
+    assert form.job.options["areas"][0]["name"] == "Keep me"
+    assert panel.cell_editor is None
+    assert panel.up_button.instate(["disabled"])
+    assert panel.down_button.instate(["disabled"])
+    assert panel.delete_button.instate(["disabled"])
+    panel.begin_edit(row, "kind")
+    assert panel.cell_editor is None
+    panel.move(1)
+    panel.delete()
+    assert len(form.area_editor.areas) == 2
+    assert form.area_editor.areas[0] is first
+    form.stop_recognition()
+    assert panel.down_button.instate(["!disabled"])
+    assert panel.delete_button.instate(["!disabled"])
+
+
+@pytest.mark.parametrize("from_panel", [False, True])
+def test_area_deletion_renumbers_all_pages_and_grid(form, tmp_path, from_panel):
+    source = tmp_path / "pages.pdf"
+    with pymupdf.open() as document:
+        document.new_page()
+        document.new_page()
+        document.save(source)
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(source)
+    draw_area(form)
+    form.turn_page(1)
+    draw_area(form, kind="date")
+    form.turn_page(-1)
+    panel = form.areas_panel
+    if from_panel:
+        assert panel.delete_button.instate(["disabled"])
+        panel.tree.selection_set(str(id(form.area_editor.areas[0])))
+        form.root.update()
+        assert panel.delete_button.instate(["!disabled"])
+        assert panel.delete_button.winfo_rooty() > panel.down_button.winfo_rooty()
+        panel.delete_button.invoke()
+        assert panel.delete_button.instate(["disabled"])
+    else:
+        form.area_buttons["text", "remove"].invoke()
+        form.canvas.event_generate("<ButtonPress-1>", **area_point(form, 0.3, 0.4))
+    (remaining,) = form.area_editor.areas
+    assert (remaining.number, remaining.page) == (1, 2)
+    tree = form.areas_panel.tree
+    assert [tree.item(row, "values") for row in tree.get_children()] == [("1", "Area 1", "Date")]
+    form.turn_page(1)
+    assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Date"
+    form.load_document(source)
+    assert [(area.number, area.page) for area in form.area_editor.areas] == [(1, 2)]
+
+
 def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, image_path):
     preferences = tmp_path / "persistent.json"
     root = tk.Toplevel(desktop)
@@ -829,9 +961,11 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
     window.zoom(2)
     zoom = window.zoom_level
     window.panes.sashpos(0, 400)
+    window.right_panes.sashpos(0, 350)
     root.update()
     geometry = root.geometry()
     fraction = window.panes.sashpos(0) / window.panes.winfo_width()
+    areas_fraction = window.right_panes.sashpos(0) / window.right_panes.winfo_height()
     window.close()
     root = tk.Toplevel(desktop)
     reopened = MainForm(root, preferences_path=preferences)
@@ -845,6 +979,9 @@ def test_window_language_mask_and_templates_survive_reopen(desktop, tmp_path, im
         assert reopened.zoom_level == zoom
         assert reopened.panes.sashpos(0) / reopened.panes.winfo_width() == pytest.approx(
             fraction, abs=0.005
+        )
+        assert reopened.right_panes.sashpos(0) / reopened.right_panes.winfo_height() == (
+            pytest.approx(areas_fraction, abs=0.005)
         )
         assert reopened.source == image_path
         assert reopened.zoom_level == zoom
@@ -878,7 +1015,7 @@ def test_close_saves_latest_area_coordinates_and_reopens_last_page(desktop, tmp_
         if remove_areas
         else [
             window.area_editor.areas[0],
-            RecognitionArea(number=3, page=2, x1=0.2, y1=0.1, x2=0.6, y2=0.75),
+            RecognitionArea(number=2, page=2, x1=0.2, y1=0.1, x2=0.6, y2=0.75),
         ]
     )
     expected = list(window.area_editor.areas)
@@ -1118,6 +1255,8 @@ def test_splitter_mask_and_zoom_are_saved_without_closing(form, image_path):
     form.load_document(image_path)
     form.panes.sashpos(0, 320)
     form.panes.event_generate("<ButtonRelease-1>")
+    form.right_panes.sashpos(0, 300)
+    form.right_panes.event_generate("<ButtonRelease-1>")
     form.file_mask.set("invoice*.png")
     form.include_subfolders_checkbox.invoke()
     form.zoom(2)
@@ -1128,6 +1267,7 @@ def test_splitter_mask_and_zoom_are_saved_without_closing(form, image_path):
     assert stored["include_subfolders"] is True
     assert stored["zoom_level"] == form.zoom_level
     assert stored["split_fraction"] == pytest.approx(320 / form.panes.winfo_width())
+    assert stored["areas_split_fraction"] == pytest.approx(300 / form.right_panes.winfo_height())
     assert form.preferences_id is None
 
 

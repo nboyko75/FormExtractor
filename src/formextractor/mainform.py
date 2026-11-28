@@ -14,6 +14,7 @@ from PIL import Image, ImageTk
 
 from .area_editor import AreaEditor
 from .areas import BatchResult, BatchRow, batch_text, matching_files, read_areas, source_key
+from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
 from .errors import ExtractionError
@@ -93,6 +94,7 @@ class MainForm:
         self.split_id = None
         self.preferences_id = None
         self.split_initialized = False
+        self.areas_split_initialized = False
         self.status = tk.StringVar(value=self.tr("start"))
         self.filename = tk.StringVar(value=self.tr("no_document"))
         self.page_label = tk.StringVar(value=self.tr("no_pages"))
@@ -158,6 +160,17 @@ class MainForm:
         style.layout("Vertical.Sash", [("FormExtractor.vsash", {"sticky": "ns"})])
         style.configure(
             "Vertical.Sash",
+            sashrelief="raised",
+            sashthickness=max(1, root.winfo_pixels("2m")),
+            sashpad=0,
+            handlesize=0,
+            background=style.lookup("TFrame", "background") or "#d9d9d9",
+        )
+        if "FormExtractor.hsash" not in style.element_names():
+            style.element_create("FormExtractor.hsash", "from", "classic", "Sash.hsash")
+        style.layout("Horizontal.Sash", [("FormExtractor.hsash", {"sticky": "ew"})])
+        style.configure(
+            "Horizontal.Sash",
             sashrelief="raised",
             sashthickness=max(1, root.winfo_pixels("2m")),
             sashpad=0,
@@ -361,6 +374,16 @@ class MainForm:
         source_actions.bind("<Configure>", arrange_source_actions)
 
         right.columnconfigure(0, weight=1)
+        right.rowconfigure(0, weight=1)
+        self.right_panes = ttk.Panedwindow(right, orient="vertical")
+        self.right_panes.grid(row=0, column=0, sticky="nsew")
+        self.right_panes.bind("<Configure>", self._schedule_initial_split)
+        self.right_panes.bind("<ButtonRelease-1>", self._schedule_preferences_save, add=True)
+        right = ttk.Frame(self.right_panes, padding=(0, 0, 0, 8))
+        self.right_panes.add(right, weight=3)
+        self.areas_panel = AreasPanel(self.right_panes, self.area_editor, self.tr)
+        self.right_panes.add(self.areas_panel, weight=1)
+        right.columnconfigure(0, weight=1)
         right.rowconfigure(1, weight=1)
         ttk.Label(right, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
@@ -391,6 +414,28 @@ class MainForm:
         self.delimiter_entry = ttk.Entry(delimiter_frame, textvariable=self.delimiter, width=3)
         self.delimiter_entry.pack(side="left")
 
+        def arrange_result_actions(event=None):
+            required = (
+                sum(
+                    widget.winfo_reqwidth()
+                    for widget in (
+                        self.recognize_button,
+                        self.stop_button,
+                        self.save_button,
+                        delimiter_frame,
+                    )
+                )
+                + 12
+            )
+            if actions.winfo_width() < required:
+                self.save_button.grid(row=1, column=0, pady=(4, 0))
+                delimiter_frame.grid(row=1, column=1, columnspan=3, pady=(4, 0))
+            else:
+                self.save_button.grid(row=0, column=2, pady=0)
+                delimiter_frame.grid(row=0, column=3, columnspan=1, pady=0)
+
+        actions.bind("<Configure>", arrange_result_actions)
+
         footer = ttk.Frame(root, padding=(16, 12))
         footer.grid(row=1, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
@@ -410,7 +455,7 @@ class MainForm:
             )
 
     def _schedule_initial_split(self, event=None) -> None:
-        if self.split_initialized:
+        if self.split_initialized and self.areas_split_initialized:
             return
         if self.split_id is not None:
             self.root.after_cancel(self.split_id)
@@ -420,12 +465,26 @@ class MainForm:
 
     def _initialize_split(self) -> None:
         self.split_id = None
-        if self.panes.winfo_ismapped() and self.panes.winfo_width() > 1:
+        if (
+            not self.split_initialized
+            and self.panes.winfo_ismapped()
+            and self.panes.winfo_width() > 1
+        ):
             ratio = self.preferences.get("split_fraction", 0.5)
             if not isinstance(ratio, (int, float)) or not 0 <= ratio <= 1:
                 ratio = 0.5
             self.panes.sashpos(0, round(self.panes.winfo_width() * ratio))
             self.split_initialized = True
+        if (
+            not self.areas_split_initialized
+            and self.right_panes.winfo_ismapped()
+            and self.right_panes.winfo_height() > 1
+        ):
+            ratio = self.preferences.get("areas_split_fraction", 0.65)
+            if not isinstance(ratio, (int, float)) or not 0 <= ratio <= 1:
+                ratio = 0.65
+            self.right_panes.sashpos(0, round(self.right_panes.winfo_height() * ratio))
+            self.areas_split_initialized = True
 
     def _add_editor(self, title: str, *, wrap: str) -> tk.Text:
         frame = ttk.Frame(self.notebook)
@@ -464,6 +523,7 @@ class MainForm:
         self.ocr_language_box.configure(state="disabled" if busy else "readonly")
         self.mask_entry.configure(state="disabled" if busy else "normal")
         self.area_editor.enabled = not busy
+        self.areas_panel.update_controls()
         removable = {area.kind for area in self.area_editor.areas if area.page == self.page_number}
         if busy or (self.area_editor.mode == "remove" and self.area_editor.kind not in removable):
             self.area_editor.set_mode(None)
@@ -512,6 +572,7 @@ class MainForm:
     ) -> None:
         if self.job is not None or not self._confirm_discard_edits():
             return
+        self.areas_panel.finish_edit()
         try:
             preview, count = load_preview(source)
             if type(page_number) is not int or not 1 <= page_number <= count:
@@ -531,6 +592,8 @@ class MainForm:
         self.area_editor.areas = (
             read_areas(template.get("areas")) if isinstance(template, dict) else []
         )
+        self.area_editor.renumber()
+        self.areas_panel.refresh()
         self.area_editor.set_mode(None)
         self.preview = preview
         self.reset_preview_view = True
@@ -661,6 +724,7 @@ class MainForm:
     def recognize(self) -> None:
         if self.source is None or self.job is not None or not self._confirm_discard_edits():
             return
+        self.areas_panel.finish_edit()
         if not self.area_editor.areas:
             messagebox.showwarning(
                 self.tr("recognize"), self.tr("areas_required"), parent=self.root
@@ -754,7 +818,7 @@ class MainForm:
                 source=str(self.source),
                 language=self.ocr_choices[self.ocr_language.get()],
                 file_mask=self.file_mask.get(),
-                areas=ordered,
+                areas=[area.model_copy(deep=True) for area in ordered],
                 columns=[area.number for area in ordered],
                 rows=[],
             )
@@ -910,6 +974,7 @@ class MainForm:
     def close(self) -> None:
         if not self._confirm_discard_edits():
             return
+        self.areas_panel.finish_edit()
         if not self._persist_settings():
             return
         self._shutdown()
@@ -933,6 +998,10 @@ class MainForm:
         }
         if self.split_initialized and self.panes.winfo_width() > 1:
             changes["split_fraction"] = self.panes.sashpos(0) / self.panes.winfo_width()
+        if self.areas_split_initialized and self.right_panes.winfo_height() > 1:
+            changes["areas_split_fraction"] = (
+                self.right_panes.sashpos(0) / self.right_panes.winfo_height()
+            )
         if self.source is not None:
             changes["last_source"] = str(self.source.resolve())
             changes["last_page"] = self.page_number
@@ -960,6 +1029,8 @@ class MainForm:
         self._persist_settings()
 
     def _areas_changed(self) -> None:
+        self.area_editor.renumber()
+        self.areas_panel.refresh()
         self._persist_settings()
         self._update_controls()
 
