@@ -142,6 +142,64 @@ def test_print_and_handwriting_in_one_detector_box_are_separated(colour):
         assert np.count_nonzero(regions.handwriting[:, 310:]) > 100
 
 
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_scanned_heading_does_not_leak_through_overlapping_handwriting_box(turns, reverse):
+    # Actual detector polygons from the reported name field. The handwriting
+    # box overlaps the bottom of the printed instruction, including joined ink.
+    polygons = [
+        np.float32([[9, 24], [789, 19], [789, 61], [9, 66]]),
+        np.float32([[23, 2], [657, 0], [657, 29], [23, 32]]),
+    ]
+    with Image.open(DATA / "text_fields/r0000_00_name.png") as source:
+        pixels = np.asarray(source)
+        height, width = pixels.shape[:2]
+        for _ in range(turns):
+            polygons = [np.column_stack((p[:, 1], width - 1 - p[:, 0])) for p in polygons]
+            height, width = width, height
+        with Image.fromarray(np.rot90(pixels, turns)) as image:
+            result = classify_text_regions(image, polygons[::-1] if reverse else polygons)
+        mask = np.rot90(result.handwriting, -turns)
+        # The heading is removed, while the handwritten body and punctuation
+        # survive; avoid the few pixels where the two lines physically touch.
+        ink = np.min(pixels, axis=2) < 128
+        assert not np.any(ink[10:24, 30:640] & (mask[10:24, 30:640] != 0))
+        body = ink[33:62, 10:790]
+        assert np.count_nonzero(body & (mask[33:62, 10:790] != 0)) / body.sum() > 0.98
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("handwritten", [False, True])
+def test_stacked_lines_in_one_box_are_classified_separately(turns, handwritten):
+    with Image.new("RGB", (700, 150), "white") as image:
+        draw = ImageDraw.Draw(image)
+        draw.text(
+            (10, 5), "Your first name and initial (also give spouse name and initial)",
+            fill="black", font=ImageFont.load_default(size=16),
+        )
+        if handwritten:
+            from formextractor.field_images import remove_area_borders
+
+            with Image.open(DATA / "text_fields/f0251_00.png") as sample:
+                with remove_area_borders(sample) as cleaned:
+                    image.paste(cleaned, (10, 35))
+        else:
+            draw.text(
+                (10, 45), "PRINTED VALUE", fill="black", font=ImageFont.load_default(size=30)
+            )
+        with image.rotate(90 * turns, expand=True) as rotated:
+            regions = classify_text_regions(
+                rotated, [polygon((0, 0, rotated.width - 1, rotated.height - 1))]
+            )
+        mask = np.rot90(regions.handwriting, -turns)
+        assert not np.any(mask[:30])
+        if handwritten:
+            ink = np.min(np.asarray(image), axis=2) < 128
+            assert np.count_nonzero(ink[35:] & (mask[35:] != 0)) / ink[35:].sum() > 0.98
+        else:
+            assert not np.any(mask)
+
+
 def test_printed_labels_can_locate_an_area_without_graphics():
     with Image.new("RGB", (350, 80), "white") as source:
         ImageDraw.Draw(source).text(

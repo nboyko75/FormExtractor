@@ -78,6 +78,9 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   after removing edge rules and adding margins. Grayscale and binary readings must
   agree (ignoring case), both scoring at least 0.80. Full-page recognition retains
   the original layout; difficult handwriting can still remain unreadable.
+  If layout analysis fails with an empty bounding-box list for a selected Text area,
+  the same filtered crop is retried through the loaded OCR pipeline, using the
+  selected language and existing recognition thresholds without layout assembly.
   Dates are formatted as
   `DD.MM.YYYY`, removing extra punctuation and year suffixes such as `р.`.
   If restricted decoding produces an empty, invalid or ambiguous date, the same crop is retried with
@@ -101,6 +104,14 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   recognition folder. Use `*.pdf`, `scan*.png`, or multiple masks such as `*.png;*.jpg`.
   Matching is case-insensitive and alphabetical. Enable **Include subfolders** to search recursively.
   The default `*` matches all supported documents and images in that folder.
+- **Rotate page**, immediately before Previous Page, shows curved draggable arrows
+  at the right of the preview. Drag around their centre to rotate freely. Dropping
+  an arrow immediately rewrites the selected page in the original PDF or image and
+  updates its recognition areas. Other pages remain in the document. Esc cancels
+  the current drag without changing the file; outside a drag it closes the controls
+  and retains saved rotations. The overlay includes an Esc hint. A failed save
+  restores the original document. PDF pages with annotations, links, or form fields
+  support multiples of 90 degrees; other angles are rejected to preserve those objects.
 - **Recognize** requires at least one area. It first aligns the surrounding form on the
   corresponding page of every matching file, allowing rotation, movement, and changes
   in scale. Photos of ruled forms also use the paper outline and internal table lines

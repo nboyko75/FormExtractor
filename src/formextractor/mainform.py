@@ -24,9 +24,19 @@ from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
 from .output import to_text, validate_output_path, write_output
 from .recognition_types import AREA_KINDS
+from .rotation import rotate_areas, rotate_page, rotated_document
+from .rotation_control import RotationControl
 from .schema import DocumentResult
 from .settings import load_language, load_settings, save_language, update_settings
-from .widgets import ToolTip, arrow_icon, circle_icon, exit_icon, import_icon, zoom_icon
+from .widgets import (
+    ToolTip,
+    arrow_icon,
+    circle_icon,
+    exit_icon,
+    import_icon,
+    rotate_icon,
+    zoom_icon,
+)
 
 MIN_ZOOM = 0.25
 MAX_ZOOM = 4.0
@@ -66,6 +76,7 @@ class MainForm:
         self.batch_sources = []
         self._batch_started = False
         self.preview: Image.Image | None = None
+        self.preview_base: Image.Image | None = None
         self.photo: ImageTk.PhotoImage | None = None
         self.page_number = 1
         self.page_count = 0
@@ -264,7 +275,11 @@ class MainForm:
             self._areas_changed,
             type_labels={kind: self.tr(f"area_type_{kind}") for kind in AREA_KINDS},
         )
-        root.bind("<Escape>", lambda event: self.set_area_mode(None))
+        self.rotation_control = RotationControl(
+            self.canvas, hint=self.tr("rotate_hint"), changed=self._preview_rotation,
+            committed=self._commit_rotation, cancelled=self._cancel_rotation,
+        )
+        root.bind("<Escape>", self._escape_mode)
         navigation = ttk.Frame(left, padding=(0, 8))
         navigation.grid(row=3, column=0, sticky="ew")
         navigation.columnconfigure(1, weight=1)
@@ -331,6 +346,15 @@ class MainForm:
             for right in (True, False)
             for disabled in (True, False)
         }
+        self.rotation_icons = {disabled: rotate_icon(root, disabled=disabled)
+                               for disabled in (False, True)}
+        self.rotate_button = ttk.Button(
+            page_controls,
+            image=(self.rotation_icons[False], "disabled", self.rotation_icons[True]),
+            command=self.toggle_rotation,
+        )
+        self.rotate_button.pack(side="left", padx=(0, 4))
+        ToolTip(self.rotate_button, self.tr("rotate"))
         self.previous_button = ttk.Button(
             page_controls,
             image=(self.page_icons[False, False], "disabled", self.page_icons[False, True]),
@@ -526,6 +550,9 @@ class MainForm:
 
     def _update_controls(self) -> None:
         busy = self.job is not None
+        if busy:
+            self.rotation_control.hide()
+        self.rotate_button.state(["pressed"] if self.rotation_control.active else ["!pressed"])
         can_recognize = self.source is not None and bool(self.area_editor.areas) and not busy
         self.file_menu.entryconfigure(0, state="disabled" if busy else "normal")
         self.file_menu.entryconfigure(1, state="normal" if can_recognize else "disabled")
@@ -549,6 +576,7 @@ class MainForm:
             (self.recognize_button, can_recognize),
             (self.save_button, self.result is not None and not busy),
             (self.stop_button, busy),
+            (self.rotate_button, self.preview is not None and not busy),
             (self.previous_button, self.page_number > 1),
             (self.next_button, self.page_number < self.page_count),
         ]:
@@ -613,8 +641,7 @@ class MainForm:
             if report_errors:
                 messagebox.showerror(self.tr("import_error"), self.tr.error(exc), parent=self.root)
             return
-        if self.preview is not None:
-            self.preview.close()
+        self.rotation_control.hide()
         self.source = source
         files = load_settings(self.preferences_path).get("files", {})
         template = files.get(source_key(source), {}) if isinstance(files, dict) else {}
@@ -624,9 +651,9 @@ class MainForm:
         self.area_editor.renumber()
         self.areas_panel.refresh()
         self.area_editor.set_mode(None)
-        self.preview = preview
         self.reset_preview_view = True
         self.page_number, self.page_count = page_number, count
+        self._set_page_preview(preview)
         self.filename.set(source.name)
         self.filename_tooltip.text = source.name
         if self.recognition_folder is None:
@@ -651,15 +678,79 @@ class MainForm:
         except Exception as exc:
             messagebox.showerror(self.tr("preview_error"), self.tr.error(exc), parent=self.root)
             return
-        if self.preview is not None:
-            self.preview.close()
-        self.preview = preview
+        self.rotation_control.hide()
         self.area_editor.start = self.area_editor.end = None
         self.reset_preview_view = True
         self.page_number = number
+        self._set_page_preview(preview)
         self.page_label.set(self.tr("page", number=number, count=self.page_count))
         self._draw_preview()
         self._update_controls()
+
+    def _set_page_preview(self, image):
+        if self.preview_base is not None:
+            self.preview_base.close()
+        self.preview_base = image
+        self._preview_rotation(0, redraw=False)
+
+    def _preview_rotation(self, angle, *, redraw=True):
+        if self.preview_base is None:
+            return
+        if self.preview is not None:
+            self.preview.close()
+        self.preview = rotate_page(self.preview_base, angle)
+        if redraw:
+            self._draw_preview()
+
+    def toggle_rotation(self):
+        if self.preview is None or self.job is not None:
+            return
+        if self.rotation_control.active:
+            self.rotation_control.hide()
+        else:
+            self.area_editor.set_mode(None)
+            self.rotation_control.show(0)
+        self._update_controls()
+
+    def _cancel_rotation(self):
+        self._preview_rotation(0)
+
+    def _commit_rotation(self, angle):
+        if angle % 360 == 0:
+            self._draw_preview()
+            return
+        old_areas = self.area_editor.areas
+        saved_preview = None
+        settings_failed = False
+        try:
+            self.area_editor.areas = rotate_areas(
+                old_areas, self.page_number, self.preview_base.size, self.preview.size, angle
+            )
+            with rotated_document(self.source, self.page_number, angle):
+                saved_preview, _ = load_preview(self.source, self.page_number)
+                if not self._persist_settings():
+                    settings_failed = True
+                    raise OSError("Cannot save rotated recognition areas")
+            self._set_page_preview(saved_preview)
+            saved_preview = None
+        except Exception as exc:
+            self.area_editor.areas = old_areas
+            self._cancel_rotation()
+            if not settings_failed:
+                messagebox.showerror(self.tr("rotate"), self.tr.error(exc), parent=self.root)
+        finally:
+            if saved_preview is not None:
+                saved_preview.close()
+        self.rotation_control.angle = 0
+        self.rotation_control.draw()
+        self.areas_panel.refresh()
+        self._draw_preview()
+
+    def _escape_mode(self, event=None):
+        self.rotation_control.hide()
+        self.area_editor.set_mode(None)
+        self._update_controls()
+        return "break"
 
     def _schedule_preview(self, event=None) -> None:
         if self.resize_id is not None:
@@ -745,7 +836,8 @@ class MainForm:
             (region_height - size[1]) / 2,
             *size,
         )
-        self.area_editor.render()
+        if not self.rotation_control.dragging:
+            self.area_editor.render()
 
     @staticmethod
     def _set_editor(editor: tk.Text, content: str) -> None:
@@ -759,6 +851,7 @@ class MainForm:
         if self.source is None or self.job is not None or not self._confirm_discard_edits():
             return
         self.areas_panel.finish_edit()
+        self.rotation_control.hide()
         if not self.area_editor.areas:
             messagebox.showwarning(
                 self.tr("recognize"), self.tr("areas_required"), parent=self.root
@@ -1077,6 +1170,7 @@ class MainForm:
     def set_area_mode(self, mode, kind="text") -> None:
         if self.source is None or self.job is not None:
             return
+        self.rotation_control.hide()
         active = self.area_editor.mode == mode and self.area_editor.kind == kind
         self.area_editor.set_mode(None if active else mode, kind)
         self._update_controls()
@@ -1088,6 +1182,8 @@ class MainForm:
         self._finish_job()
         if self.preview is not None:
             self.preview.close()
+        if self.preview_base is not None:
+            self.preview_base.close()
         self.root.quit()
         self.root.destroy()
 

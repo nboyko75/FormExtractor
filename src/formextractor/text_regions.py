@@ -37,6 +37,7 @@ def _style(ink):
     components = components[
         (components[:, cv2.CC_STAT_HEIGHT] >= max(4, tallest * 0.35))
         & (components[:, cv2.CC_STAT_AREA] >= 6)
+        & (components[:, cv2.CC_STAT_WIDTH] < components[:, cv2.CC_STAT_HEIGHT] * 8)
     ]
     if len(components) < 4:
         return "unknown"
@@ -47,6 +48,12 @@ def _style(ink):
     residuals = []
     for edge in (y, y + height):
         trend = np.polyval(np.polyfit(x + width / 2, edge, 1), x + width / 2)
+        residual = np.abs(edge - trend)
+        regular = residual <= max(2, np.median(residual) * 2.5)
+        if np.count_nonzero(regular) >= 4:
+            trend = np.polyval(
+                np.polyfit((x + width / 2)[regular], edge[regular], 1), x + width / 2
+            )
         residuals.append(np.median(np.abs(edge - trend)) / typical)
     alignment = min(residuals)
     variation = np.std(height) / typical
@@ -55,6 +62,17 @@ def _style(ink):
         if not levels or size - levels[-1] > max(1.5, typical * 0.04):
             levels.append(size)
     cursive = width.max() > typical * 2 and variation > 0.25
+    # Scanned print has more than three exact character heights because of
+    # broken edges and joined letters. A long, regularly aligned population is
+    # stronger evidence than counting those noisy height levels alone.
+    if (
+        len(components) >= 12
+        and alignment < 0.06
+        and variation < 0.2
+        and np.percentile(width, 80) < typical * 2
+        and not cursive
+    ):
+        return "printed"
     if (
         (alignment > 0.065 and variation > 0.2)
         or (len(levels) >= 4 and variation > 0.12)
@@ -87,6 +105,64 @@ def _word_styles(ink):
     ]
 
 
+def _text_lines(ink):
+    """Split stacked text without cutting ascenders, descenders, or pen strokes.
+
+    Detector boxes may contain a small printed heading above a handwritten
+    value. Classifying their combined character heights makes the heading look
+    handwritten too. Group component centres, then assign whole components
+    (including punctuation) to each line; a white gap is not required.
+    """
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    substantial = np.flatnonzero(
+        (stats[1:, cv2.CC_STAT_HEIGHT] >= 4) & (stats[1:, cv2.CC_STAT_AREA] >= 6)
+        & (stats[1:, cv2.CC_STAT_WIDTH] < stats[1:, cv2.CC_STAT_HEIGHT] * 8)
+    ) + 1
+    if len(substantial) < 8:
+        return [ink]
+    # Bounding-box centres are independent of stroke thickness and ink density.
+    middle = stats[:, cv2.CC_STAT_TOP] + stats[:, cv2.CC_STAT_HEIGHT] / 2
+    typical = np.median(stats[substantial, cv2.CC_STAT_HEIGHT])
+    remaining = substantial[np.argsort(middle[substantial])]
+    line_centres = []
+    while len(remaining) >= 4:
+        positions = middle[remaining]
+        radius = max(2, typical * 0.3)
+        left = np.searchsorted(positions, positions - radius, side="left")
+        right = np.searchsorted(positions, positions + radius, side="right")
+        densest = int(np.argmax(right - left))
+        if right[densest] - left[densest] < 4:
+            break
+        centre = np.median(positions[left[densest]:right[densest]])
+        line_centres.append(centre)
+        remaining = remaining[np.abs(middle[remaining] - centre) > typical * 0.9]
+    if len(line_centres) < 2:
+        return [ink]
+    baselines = np.sort(line_centres)
+    # Capitals and lowercase letters within one handwritten line can have
+    # different centres. Require separation relative to both lines' heights.
+    while len(baselines) > 1:
+        assignment = np.argmin(np.abs(middle[substantial, None] - baselines), axis=1)
+        heights = np.array([
+            np.median(stats[substantial[assignment == index], cv2.CC_STAT_HEIGHT])
+            for index in range(len(baselines))
+        ])
+        close = np.flatnonzero(np.diff(baselines) < np.maximum(heights[:-1], heights[1:]) * 0.7)
+        if not len(close):
+            break
+        index = int(close[0])
+        members = substantial[(assignment == index) | (assignment == index + 1)]
+        baselines[index] = np.median(middle[members])
+        baselines = np.delete(baselines, index + 1)
+    if len(baselines) < 2:
+        return [ink]
+    membership = np.argmin(np.abs(middle[:, None] - baselines), axis=1)
+    return [
+        np.where((labels != 0) & (membership[labels] == index), ink, 0)
+        for index in range(len(baselines))
+    ]
+
+
 def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
     """Keep printed anchors, mask variable text, and record handwriting pixels.
 
@@ -96,6 +172,7 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
     """
     rgb = np.asarray(image.convert("RGB"))
     handwriting = np.zeros(rgb.shape[:2], np.uint8)
+    printed = np.zeros_like(handwriting)
     excluded = []
     for value in polygons:
         polygon = _polygon(value)
@@ -116,47 +193,77 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
         chroma = pixels.max(axis=2).astype(int) - pixels.min(axis=2).astype(int)
         coloured = (chroma > 45) & (gray < 210) & (ink != 0)
         selected = np.zeros_like(ink)
+        printed_ink = np.zeros_like(ink)
         # Require actual strokes, not isolated colour noise or scanner fringes.
         count, labels, stats, _ = cv2.connectedComponentsWithStats(coloured.astype(np.uint8), 8)
         valid = [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= 8]
         coloured = np.isin(labels, valid) if valid else np.zeros_like(coloured)
-        neutral = ink.copy()
-        neutral[coloured] = 0
-        words = _word_styles(ink)
-        styles = {style for _, _, style in words}
-        if {"printed", "handwriting"} <= styles:
-            for left, right, style in words:
+        inverse = np.linalg.inv(transform)
+
+        def exclude(part, inverse=inverse):
+            points = cv2.findNonZero(part)
+            if points is None:
+                return
+            x, y, w, h = cv2.boundingRect(points)
+            region = np.float32([[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
+            excluded.append(cv2.perspectiveTransform(region[None], inverse)[0])
+
+        lines = _text_lines(ink)
+        for line in lines:
+            neutral = line.copy()
+            neutral[coloured] = 0
+            line_colour = coloured & (line != 0)
+            words = _word_styles(line)
+            styles = {style for _, _, style in words}
+            if {"printed", "handwriting"} <= styles:
+                for left, right, style in words:
+                    if style == "printed":
+                        printed_ink[:, left:right] |= line[:, left:right]
+                        continue
+                    part = np.zeros_like(line)
+                    part[:, left:right] = line[:, left:right]
+                    exclude(part)
+                    if style == "handwriting":
+                        selected |= part
+            elif line_colour.sum() >= 12 and _style(neutral) == "printed":
+                selected[line_colour] = 255
+                printed_ink |= neutral
+                # The neutral part of this line remains a printed anchor.
+                contours, _ = cv2.findContours(
+                    line_colour.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                )
+                for contour in contours:
+                    part = np.zeros_like(line)
+                    cv2.drawContours(part, [contour], -1, 255, cv2.FILLED)
+                    exclude(part)
+            else:
+                # Distinct pen colour is evidence, but regular coloured print
+                # must still be treated as print. Black ink uses the shape test.
+                style = _style(line)
                 if style == "printed":
+                    printed_ink |= line
                     continue
-                region = np.float32([[left, 0], [right, 0], [right, height], [left, height]])
-                excluded.append(cv2.perspectiveTransform(region[None], np.linalg.inv(transform))[0])
-                if style == "handwriting":
-                    selected[:, left:right] = ink[:, left:right]
-        elif coloured.sum() >= 12 and _style(neutral) == "printed":
-            selected[coloured] = 255
-            # The neutral part of this box is a usable printed anchor.
-            contours, _ = cv2.findContours(selected, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            inverse = np.linalg.inv(transform)
-            for contour in contours:
-                x, y, w, h = cv2.boundingRect(contour)
-                region = np.float32([[x, y], [x + w, y], [x + w, y + h], [x, y + h]])
-                excluded.append(cv2.perspectiveTransform(region[None], inverse)[0])
-        else:
-            # Distinct pen colour is evidence, but regular coloured print must
-            # still be treated as print. Black handwriting uses the same shape test.
-            style = _style(ink)
-            if style == "printed":
+                if len(lines) == 1:
+                    excluded.append(polygon)
+                else:
+                    exclude(line)
+                if (
+                    style == "handwriting"
+                    or line_colour.sum() >= max(12, np.count_nonzero(line) * 0.4)
+                ):
+                    selected[line != 0] = 255
+        for mask, target in ((selected, handwriting), (printed_ink, printed)):
+            if not np.any(mask):
                 continue
-            excluded.append(polygon)
-            if style == "handwriting" or coloured.sum() >= max(12, np.count_nonzero(ink) * 0.4):
-                selected[ink != 0] = 255
-        if np.any(selected):
             # Retain antialiased pen edges without admitting distant print.
-            selected = cv2.dilate(selected, np.ones((3, 3), np.uint8))
+            mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
             restored = cv2.warpPerspective(
-                selected, np.linalg.inv(transform), image.size, flags=cv2.INTER_NEAREST
+                mask, inverse, image.size, flags=cv2.INTER_NEAREST
             )
-            handwriting |= restored
+            target |= restored
+    # A handwriting box can overlap the bottom of a printed heading. The
+    # heading's classified ink must not re-enter through that second box.
+    handwriting[printed != 0] = 0
     return TextRegions(excluded, handwriting)
 
 

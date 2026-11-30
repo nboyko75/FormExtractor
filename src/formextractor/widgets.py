@@ -61,6 +61,18 @@ def arrow_icon(owner: tk.Misc, *, right: bool, disabled: bool = False) -> ImageT
     return result
 
 
+def rotate_icon(owner: tk.Misc, *, disabled: bool = False) -> ImageTk.PhotoImage:
+    """Draw a curved arrow using the navigation buttons' scale and palette."""
+    size = max(20, round(20 * owner.winfo_fpixels("1i") / 96))
+    with Image.new("RGBA", (80, 80)) as image:
+        draw = ImageDraw.Draw(image)
+        color = "#9ca3af" if disabled else "#263648"
+        draw.arc((13, 13, 67, 67), 25, 315, fill=color, width=7)
+        draw.polygon(((53, 7), (71, 25), (46, 27)), fill=color)
+        with image.resize((size, size), Image.Resampling.LANCZOS) as resized:
+            return ImageTk.PhotoImage(resized, master=owner)
+
+
 def import_icon(owner: tk.Misc, *, disabled: bool = False) -> ImageTk.PhotoImage:
     """Draw an open folder at the current display scale."""
     size = max(20, round(20 * owner.winfo_fpixels("1i") / 96))

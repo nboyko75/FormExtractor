@@ -86,6 +86,13 @@ def _match_scores(search, needle, search_mask, needle_mask):
     return np.where(reliable, np.clip(scores, -1, 1), -1)
 
 
+def _resize_transform(shape, size):
+    """Map pixel centres exactly as cv2.resize, including rounded dimensions."""
+    height, width = shape
+    sx, sy = size[0] / width, size[1] / height
+    return np.array([[sx, 0, (sx - 1) / 2], [0, sy, (sy - 1) / 2], [0, 0, 1]])
+
+
 class PageTemplate:
     """Shared page context keeps repetitive fields in the same coordinate system."""
 
@@ -225,11 +232,24 @@ class PageMatcher:
             return None
         # Distributed feature votes alone can still describe only part of a
         # different form. Verify the surrounding structure before sharing it.
-        inverse = cv2.invertAffineTransform(transform) * factor
-        target = cv2.warpAffine(
-            np.where(self.mask, self.gray, 0), inverse, size, flags=cv2.INTER_LINEAR
+        # Reduce both scans with the same anti-aliasing before comparing print.
+        # Warping the full-resolution target straight into a reduced template
+        # aliases thin strokes and can reject otherwise consistent landmarks.
+        target_h, target_w = self.gray.shape
+        target_size = (max(1, round(target_w * factor)), max(1, round(target_h * factor)))
+        reduced = cv2.resize(
+            np.where(self.mask, self.gray, 0), target_size, interpolation=cv2.INTER_AREA
         )
-        target_mask = cv2.warpAffine(self.mask, inverse, size, flags=cv2.INTER_LINEAR)
+        reduced_mask = _resize_mask(self.mask, target_size)
+        inverse = (
+            _resize_transform(reference.gray.shape, size)
+            @ np.linalg.inv(np.vstack((transform, [0, 0, 1])))
+            @ np.linalg.inv(_resize_transform(self.gray.shape, target_size))
+        )[:2]
+        target = cv2.warpAffine(
+            reduced, inverse, size, flags=cv2.INTER_LINEAR
+        )
+        target_mask = cv2.warpAffine(reduced_mask, inverse, size, flags=cv2.INTER_LINEAR)
         target_mask = (target_mask == 255).astype(np.uint8) * 255
         score = float(_match_scores(target, source, target_mask, source_mask)[0, 0])
         if score < 0.88:

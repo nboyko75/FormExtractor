@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
+from formextractor.errors import ExtractionError
 from formextractor.field_images import text_line_variants
 from formextractor.paddle import LayoutResult, PaddleLayout
 
@@ -114,3 +115,107 @@ def test_numeric_areas_do_not_trigger_text_retry(monkeypatch, kind):
     monkeypatch.setattr(adapter, "_analyze_value", lambda image, kind: expected)
     with Image.open(SAMPLES / "f0065_00.png") as image:
         assert adapter.analyze_area(image, kind=kind) is expected
+
+
+def adapter_with_layout_failure(monkeypatch, *, texts=None, error=None, readings=()):
+    adapter, line_calls, _ = adapter_with_results(monkeypatch, readings)
+    # Initialize the fake pipeline through the public adapter, just as a normal
+    # prediction does, then fail during prediction rather than model loading.
+    with Image.new("RGB", (20, 20)) as image:
+        adapter.analyze(image)
+    ocr_calls = []
+    recognizer = adapter._pipeline.paddlex_pipeline.general_ocr_pipeline.text_rec_model
+
+    class OCR:
+        text_rec_model = staticmethod(recognizer)
+
+        def __call__(self, **kwargs):
+            ocr_calls.append(kwargs)
+            return [{"rec_texts": texts if texts is not None else ["Handwritten name"]}]
+
+    def fail(input):
+        raise error or ValueError("The list of bounding boxes is empty.")
+
+    adapter._pipeline.predict = fail
+    adapter._pipeline.paddlex_pipeline.general_ocr_pipeline = OCR()
+    return adapter, ocr_calls, line_calls
+
+
+@pytest.mark.parametrize("texts", [["Brainerd A. & Erskine W. Mitchell"], ["First", "Second"]])
+def test_empty_layout_boxes_retry_same_crop_with_loaded_ocr(monkeypatch, texts):
+    adapter, calls, line_calls = adapter_with_layout_failure(monkeypatch, texts=texts)
+    with Image.new("RGB", (300, 80), (10, 50, 90)) as image:
+        before = image.tobytes()
+        result = adapter.analyze_area(image)
+        assert image.tobytes() == before
+        np.testing.assert_array_equal(calls[0]["input"], np.asarray(image)[:, :, ::-1])
+    assert result.area_value() == "\n".join(texts)
+    assert result.data["overall_ocr_res"]["rec_texts"] == texts
+    assert "The list of bounding boxes is empty." in result.data["layout_error"]
+    assert len(calls) == 1
+    assert calls[0]["use_doc_orientation_classify"] is False
+    assert calls[0]["use_doc_unwarping"] is False
+    assert calls[0]["use_textline_orientation"] is False
+    assert line_calls == []
+
+
+def test_empty_ocr_after_layout_error_can_still_use_validated_line_retry(monkeypatch):
+    adapter, calls, line_calls = adapter_with_layout_failure(
+        monkeypatch, texts=[], readings=[("Dundee", .95), ("Dundee", .96)]
+    )
+    with Image.open(SAMPLES / "f0065_00.png") as image:
+        result = adapter.analyze_area(image)
+    assert result.area_value() == "Dundee"
+    assert "layout_error" in result.data
+    assert len(calls) == 1
+    assert len(line_calls) == 2
+
+
+def test_blank_crop_after_layout_error_stays_empty(monkeypatch):
+    adapter, calls, line_calls = adapter_with_layout_failure(monkeypatch, texts=[])
+    with Image.new("RGB", (300, 80), "white") as image:
+        assert adapter.analyze_area(image).area_value() == ""
+    assert len(calls) == 1
+    assert line_calls == []
+
+
+@pytest.mark.parametrize("error", [
+    ValueError("Different layout failure"),
+    RuntimeError("The list of bounding boxes is empty."),
+])
+def test_unrelated_layout_errors_do_not_trigger_retry(monkeypatch, error):
+    adapter, calls, _ = adapter_with_layout_failure(monkeypatch, error=error)
+    with Image.new("RGB", (300, 80)) as image:
+        with pytest.raises(ExtractionError) as caught:
+            adapter.analyze_area(image)
+    assert caught.value.__cause__ is error
+    assert calls == []
+
+
+def test_empty_layout_boxes_on_full_pages_still_report_the_error(monkeypatch):
+    adapter, calls, _ = adapter_with_layout_failure(monkeypatch)
+    with Image.new("RGB", (300, 80)) as image:
+        with pytest.raises(ExtractionError, match="The list of bounding boxes is empty"):
+            adapter.analyze(image)
+    assert calls == []
+
+
+@pytest.mark.parametrize("results", [[], [{"rec_texts": None}], [{"rec_texts": [123]}]])
+def test_layout_retry_rejects_malformed_ocr_output(monkeypatch, results):
+    adapter, _, _ = adapter_with_layout_failure(monkeypatch)
+    adapter._pipeline.paddlex_pipeline.general_ocr_pipeline = lambda **kwargs: results
+    with Image.new("RGB", (300, 80)) as image:
+        with pytest.raises(ExtractionError, match="Unexpected text area OCR output format"):
+            adapter.analyze_area(image)
+
+
+def test_layout_retry_reports_ocr_failure_with_original_layout_error(monkeypatch):
+    adapter, _, _ = adapter_with_layout_failure(monkeypatch)
+
+    def fail(**kwargs):
+        raise RuntimeError("OCR inference failed")
+
+    adapter._pipeline.paddlex_pipeline.general_ocr_pipeline = fail
+    with Image.new("RGB", (300, 80)) as image:
+        with pytest.raises(ExtractionError, match="bounding boxes is empty.*OCR inference failed"):
+            adapter.analyze_area(image)

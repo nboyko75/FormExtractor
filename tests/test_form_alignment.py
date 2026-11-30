@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -6,6 +8,104 @@ from PIL import Image, ImageDraw
 from formextractor.area_matching import AreaTemplate, PageMatcher, PageTemplate
 from formextractor.areas import RecognitionArea
 from formextractor.form_alignment import RuledPage
+
+SCAN_DATA = Path(__file__).parent / "data" / "form_alignment"
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+def test_independent_scans_share_alignment_for_all_header_fields(turns, monkeypatch):
+    with (
+        Image.open(SCAN_DATA / "template.png") as source_file,
+        Image.open(SCAN_DATA / "target.png") as target_file,
+        Image.open(SCAN_DATA / "template-mask.png") as source_mask,
+        Image.open(SCAN_DATA / "target-mask.png") as target_mask,
+        source_file.convert("RGB") as source,
+        target_file.convert("RGB") as target,
+        target.rotate(90 * turns, expand=True) as rotated,
+    ):
+        reference = PageTemplate(source)
+        reference.mask = np.asarray(source_mask)
+        matcher = PageMatcher(rotated)
+        matcher.mask = np.rot90(np.asarray(target_mask), turns).copy()
+        matcher.has_text = True
+        def no_local_match(template):
+            pytest.fail("All fields must use the verified shared page alignment")
+
+        monkeypatch.setattr(matcher, "_feature_crop", no_local_match)
+        monkeypatch.setattr(matcher, "_template_crop", no_local_match)
+        boxes = [
+            (175, 94, 587, 127), (175, 127, 587, 158), (175, 158, 587, 186),
+            (375, 72, 468, 95), (495, 72, 583, 95), (586, 73, 624, 95),
+            (582, 95, 720, 126), (582, 126, 720, 157),
+        ]
+        for number, (x1, y1, x2, y2) in enumerate(boxes, 1):
+            area = RecognitionArea(
+                number=number, page=1, x1=x1 / 784, y1=y1 / 1000,
+                x2=x2 / 784, y2=y2 / 1000,
+            )
+            with matcher.crop(AreaTemplate(source, area, reference=reference)) as crop:
+                assert np.count_nonzero(np.asarray(crop) < 128) > 10
+        assert len(matcher.alignments) == 1
+        _, actual = matcher.alignments[reference]
+        # Corresponding printed frame corners, checked visually on both scans.
+        landmarks = np.float32([
+            [155, 94], [584, 94], [155, 183], [584, 183],
+            [65, 495], [717, 495], [66, 943], [716, 943],
+        ])
+        expected = np.float32([
+            [162, 80], [599, 93], [159, 171], [596, 183],
+            [59, 486], [723, 505], [47, 942], [708, 961],
+        ])
+        landmarks *= (source.width / 784, source.height / 1000)
+        expected *= (target.width / 776, target.height / 1000)
+        width, height = target.size
+        for _ in range(turns):
+            expected = np.column_stack((expected[:, 1], width - 1 - expected[:, 0]))
+            width, height = height, width
+        mapped = cv2.transform(landmarks[None], actual)[0]
+        assert np.linalg.norm(mapped - expected, axis=1).max() < 9
+
+
+@pytest.mark.parametrize("kind", ["blank", "unrelated", "partial", "masked"])
+def test_scan_verification_rejects_unverified_page_structure(kind, monkeypatch):
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(451)
+    source = np.full((800, 600), 255, np.uint8)
+    for _ in range(1000):
+        x, y = rng.integers((10, 10), (580, 780))
+        cv2.rectangle(source, (x, y), (x + 8, y + 5), 0, -1)
+    target = source.copy()
+    mask = np.full_like(source, 255)
+    if kind == "blank":
+        source[:] = target[:] = 255
+    elif kind == "unrelated":
+        target[:] = 255
+        for _ in range(1000):
+            x, y = rng.integers((10, 10), (580, 780))
+            cv2.rectangle(target, (x, y), (x + 8, y + 5), 0, -1)
+    elif kind == "partial":
+        # Most of the page agrees, but a different bottom-right section does not.
+        target[400:, 300:] = np.rot90(target[400:, 300:], 2)
+    else:
+        # Identical excluded handwriting and mask boundaries are not evidence.
+        mask[source == 0] = 0
+    with (
+        Image.fromarray(source).convert("RGB") as source_image,
+        Image.fromarray(target).convert("RGB") as target_image,
+    ):
+        reference = PageTemplate(source_image)
+        matcher = PageMatcher(target_image)
+        reference.mask = matcher.mask = mask
+        # Exercise structural verification even if feature matching proposed
+        # a pose from a shared portion of a different form.
+        reference.features = ([], None)
+        reference.ruled_page = SimpleNamespace(align=lambda target: None)
+        matcher.ruled_page = SimpleNamespace()
+        monkeypatch.setattr(
+            matcher, "_feature_transform", lambda *args, **kwargs: np.eye(2, 3)
+        )
+        assert matcher._page_alignment(reference) is None
 
 
 def ruled_form(changed=False):

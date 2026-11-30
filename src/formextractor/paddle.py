@@ -173,12 +173,25 @@ class PaddleLayout:
         self, image: Image.Image, *, kind: AreaKind = "text",
         original_image: Image.Image | None = None,
     ) -> LayoutResult:
-        """Recover missed single-line text fields without changing full-page OCR."""
-        result = (
-            self._analyze_value(image, kind, fallback_image=original_image)
-            if kind == "date" and original_image is not None
-            else self.analyze(image, kind=kind)
-        )
+        """Recover selected text fields missed by layout detection or assembly."""
+        try:
+            result = (
+                self._analyze_value(image, kind, fallback_image=original_image)
+                if kind == "date" and original_image is not None
+                else self.analyze(image, kind=kind)
+            )
+        except ExtractionError as exc:
+            # PP-Structure can fail while assembling layout regions even when
+            # text detection/recognition succeeded. Retry only this known error
+            # for selected text fields; keep other failures visible.
+            if (
+                kind != "text"
+                or self._pipeline is None
+                or not isinstance(exc.__cause__, ValueError)
+                or str(exc.__cause__) != "The list of bounding boxes is empty."
+            ):
+                raise
+            result = self._analyze_area_without_layout(image, exc)
         if kind != "text" or result.area_value():
             return result
         from .field_images import text_line_variants
@@ -218,6 +231,38 @@ class PaddleLayout:
         except Exception as exc:
             raise ExtractionError(
                 f"Text field recognition failed: {_exception_details(exc)}"
+            ) from exc
+
+    def _analyze_area_without_layout(
+        self, image: Image.Image, layout_error: ExtractionError,
+    ) -> LayoutResult:
+        """Read the same filtered crop when document layout assembly fails."""
+        import numpy as np
+
+        try:
+            ocr = self._pipeline.paddlex_pipeline.general_ocr_pipeline
+            bgr = np.asarray(image.convert("RGB"))[:, :, ::-1].copy()
+            results = list(ocr(
+                input=bgr,
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+            ))
+            if len(results) != 1:
+                raise ExtractionError("Unexpected text area OCR output format")
+            texts = results[0].get("rec_texts")
+            if not isinstance(texts, list) or not all(isinstance(text, str) for text in texts):
+                raise ExtractionError("Unexpected text area OCR output format")
+            return LayoutResult(
+                markdown="\n".join(texts),
+                data={
+                    "overall_ocr_res": {"rec_texts": texts},
+                    "layout_error": str(layout_error),
+                },
+            )
+        except Exception as exc:
+            raise ExtractionError(
+                f"Text area OCR failed after {layout_error}: {_exception_details(exc)}"
             ) from exc
 
     def analyze(self, image: Image.Image, *, kind: AreaKind = "text") -> LayoutResult:

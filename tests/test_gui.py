@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pymupdf
 import pytest
@@ -91,6 +92,105 @@ def recognize_result(form, image_path, result):
 def add_test_area(form):
     form.area_editor.areas = [RecognitionArea(number=1, page=1, x1=0.0, y1=0.0, x2=1.0, y2=1.0)]
     form._update_controls()
+
+
+def test_rotation_button_drag_save_and_reopen(form, image_path):
+    from formextractor.areas import source_key
+    from formextractor.settings import load_settings
+
+    assert form.rotate_button.instate(["disabled"])
+    original = image_path.read_bytes()
+    form.load_document(image_path)
+    form.root.deiconify()
+    form.root.update()
+    controls = form.previous_button.master.pack_slaves()
+    assert controls.index(form.rotate_button) + 1 == controls.index(form.previous_button)
+    form.area_editor.areas = [
+        RecognitionArea(number=1, page=1, x1=.1, y1=.2, x2=.4, y2=.6)
+    ]
+    form.rotate_button.invoke()
+    control = form.rotation_control
+    assert control.active
+    assert "Esc" in control.hint
+    control.press(SimpleNamespace(x=123, y=85))
+    control.drag(SimpleNamespace(x=75, y=133))
+    assert form.preview.size == (80, 120)
+    assert image_path.read_bytes() == original  # The in-progress gesture is cancellable.
+    control.release(SimpleNamespace(x=75, y=133))
+    saved = load_settings(form.preferences_path)["files"][source_key(image_path)]
+    assert "rotations" not in saved
+    area = form.area_editor.areas[0]
+    assert (area.x1, area.y1, area.x2, area.y2) == pytest.approx((.4, .1, .8, .4))
+    assert image_path.read_bytes() != original
+    form.load_document(image_path)
+    assert form.preview.size == (80, 120)
+    assert not control.active
+
+
+def test_escape_cancels_drag_and_preserves_last_saved_angle(form, image_path):
+    form.load_document(image_path)
+    form.root.deiconify()
+    form.root.update()
+    form.rotate_button.invoke()
+    control = form.rotation_control
+    control.press(SimpleNamespace(x=123, y=85))
+    control.release(SimpleNamespace(x=75, y=133))
+    saved = image_path.read_bytes()
+    control.press(SimpleNamespace(x=123, y=85))
+    control.drag(SimpleNamespace(x=75, y=133))
+    assert form.preview.size == (120, 80)
+    control.event_generate("<Escape>")
+    form.root.update()
+    assert form.preview.size == (80, 120)
+    assert not control.active and not control.dragging
+    assert control.grab_current() is None
+    assert image_path.read_bytes() == saved
+
+
+def test_rotation_save_error_restores_preview_and_areas(form, image_path, monkeypatch):
+    form.load_document(image_path)
+    form.root.deiconify()
+    form.root.update()
+    add_test_area(form)
+    original = [area.model_dump() for area in form.area_editor.areas]
+    original_file = image_path.read_bytes()
+    monkeypatch.setattr("formextractor.mainform.update_settings",
+                        lambda *args: (_ for _ in ()).throw(OSError("Cannot save rotation")))
+    form.rotate_button.invoke()
+    control = form.rotation_control
+    control.press(SimpleNamespace(x=123, y=85))
+    control.release(SimpleNamespace(x=75, y=133))
+    assert form.test_errors
+    assert form.preview.size == (120, 80)
+    assert [area.model_dump() for area in form.area_editor.areas] == original
+    assert image_path.read_bytes() == original_file
+
+
+def test_rotation_is_page_specific_and_is_sent_to_recognition(form, tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "pages.tiff"
+    with Image.new("RGB", (120, 80), "red") as first:
+        with Image.new("RGB", (120, 80), "blue") as second:
+            first.save(path, save_all=True, append_images=[second])
+    form.load_document(path)
+    form.root.deiconify()
+    form.root.update()
+    form.rotate_button.invoke()
+    control = form.rotation_control
+    control.press(SimpleNamespace(x=123, y=85))
+    control.release(SimpleNamespace(x=75, y=133))
+    form.turn_page(1)
+    assert form.preview.size == (120, 80)
+    assert not control.active
+    form.turn_page(-1)
+    assert form.preview.size == (80, 120)
+    add_test_area(form)
+    form.job_factory = FakeJob
+    form.recognize()
+    with Image.open(path) as saved:
+        assert saved.size == (80, 120)
+    assert form.rotate_button.instate(["disabled"])
 
 
 def test_import_button_preview_and_initial_states(form, image_path, monkeypatch):
