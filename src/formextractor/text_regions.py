@@ -18,6 +18,18 @@ from .field_images import remove_area_borders
 class TextRegions:
     excluded: list[np.ndarray]
     handwriting: np.ndarray
+    uncertain: np.ndarray | None = None
+
+    def crop_mask(self):
+        """Encode uncertain ink separately from evidence of handwriting.
+
+        Both travel with the RGB pixels through registration. Leave a wide gap
+        between levels so interpolation cannot promote uncertain ink to a
+        positive handwriting classification.
+        """
+        if self.uncertain is None:
+            return self.handwriting
+        return np.maximum(self.handwriting, np.where(self.uncertain != 0, 64, 0).astype(np.uint8))
 
 
 def _polygon(value):
@@ -41,7 +53,7 @@ def _style(ink):
     ]
     if len(components) < 4:
         return "unknown"
-    x, y, width, height, _ = components.T.astype(float)
+    x, y, width, height, area = components.T.astype(float)
     typical = np.median(height)
     # Remove scan skew before comparing character alignment. Use the more
     # regular edge so both upright and upside-down text have the same decision.
@@ -61,13 +73,17 @@ def _style(ink):
     for size in sorted(height):
         if not levels or size - levels[-1] > max(1.5, typical * 0.04):
             levels.append(size)
-    cursive = width.max() > typical * 2 and variation > 0.25
+    # Joined pen strokes can have a very regular baseline and letter heights.
+    # Their sparse ink distinguishes them from the dense joined characters in
+    # scanned bold labels; regularity alone must not turn cursive into print.
+    density = np.median(area / (width * height))
+    cursive = width.max() > typical * 2 and (variation > 0.25 or density < 0.45)
     # Scanned print has more than three exact character heights because of
     # broken edges and joined letters. A long, regularly aligned population is
     # stronger evidence than counting those noisy height levels alone.
     if (
         len(components) >= 12
-        and alignment < 0.06
+        and alignment < (0.075 if density > 0.55 else 0.06)
         and variation < 0.2
         and np.percentile(width, 80) < typical * 2
         and not cursive
@@ -172,6 +188,7 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
     """
     rgb = np.asarray(image.convert("RGB"))
     handwriting = np.zeros(rgb.shape[:2], np.uint8)
+    uncertain = np.zeros_like(handwriting)
     printed = np.zeros_like(handwriting)
     excluded = []
     for value in polygons:
@@ -193,6 +210,7 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
         chroma = pixels.max(axis=2).astype(int) - pixels.min(axis=2).astype(int)
         coloured = (chroma > 45) & (gray < 210) & (ink != 0)
         selected = np.zeros_like(ink)
+        uncertain_ink = np.zeros_like(ink)
         printed_ink = np.zeros_like(ink)
         # Require actual strokes, not isolated colour noise or scanner fringes.
         count, labels, stats, _ = cv2.connectedComponentsWithStats(coloured.astype(np.uint8), 8)
@@ -225,6 +243,8 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
                     exclude(part)
                     if style == "handwriting":
                         selected |= part
+                    else:
+                        uncertain_ink |= part
             elif line_colour.sum() >= 12 and _style(neutral) == "printed":
                 selected[line_colour] = 255
                 printed_ink |= neutral
@@ -252,7 +272,11 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
                     or line_colour.sum() >= max(12, np.count_nonzero(line) * 0.4)
                 ):
                     selected[line != 0] = 255
-        for mask, target in ((selected, handwriting), (printed_ink, printed)):
+                else:
+                    uncertain_ink |= line
+        for mask, target in (
+            (selected, handwriting), (uncertain_ink, uncertain), (printed_ink, printed)
+        ):
             if not np.any(mask):
                 continue
             # Retain antialiased pen edges without admitting distant print.
@@ -264,7 +288,8 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
     # A handwriting box can overlap the bottom of a printed heading. The
     # heading's classified ink must not re-enter through that second box.
     handwriting[printed != 0] = 0
-    return TextRegions(excluded, handwriting)
+    uncertain[printed != 0] = 0
+    return TextRegions(excluded, handwriting, uncertain)
 
 
 def table_border_mask(gray):

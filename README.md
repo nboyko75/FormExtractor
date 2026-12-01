@@ -67,12 +67,16 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   matched crop. Its dimensions stay unchanged, and strokes crossing a rule are
   interpolated to avoid cutting off handwriting below the cell border.
   Each matched area is checked for likely handwriting. When found, recognition
-  receives only the handwriting; printed labels in that area remain available
-  for locating the area but are omitted from its recognized value. Areas without
+  receives the handwriting and text whose style is uncertain. Printed labels
+  remain available for locating the area but are omitted from its recognized value. Areas without
   detected handwriting retain normal printed-text recognition. This separation
   uses ink colour and character-shape regularity, not a trained handwriting
   classifier: faint writing, short values, unusual fonts, and overlapping black
   handwriting/print can remain ambiguous or be misclassified.
+  Joined cursive with regular letter heights is also checked for ink density,
+  so a straight baseline alone does not cause handwritten values to be removed.
+  Uncertain text is preserved when another part of the area triggers handwriting
+  selection, but does not trigger selection itself.
   If a selected text area is empty,
   narrow single-line fields are retried directly with the same language's recognizer
   after removing edge rules and adding margins. Grayscale and binary readings must

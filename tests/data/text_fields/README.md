@@ -10,3 +10,20 @@ models. Actual OCR readings are checked separately with the locally cached model
 printed instruction above black handwritten names, with overlapping detector
 boxes and some touching strokes. The regression checks removal of printed ink
 and retention of the handwritten body in all four quarter-turn orientations.
+
+`r0004_00_header.png` is the name and address block from the locally supplied
+`Forms2/r0004/r0004_00.png`, after the normal four-million-pixel page rendering,
+cropped at `(350, 225, 1250, 445)`. Its companion JSON stores the actual Paddle
+detector polygons translated into crop coordinates. It reproduces regular
+cursive incorrectly classified as print and a bold address label incorrectly
+classified as handwriting. Tests check body retention and label removal in all
+four orientations and both detection orders, plus the saved recognition crops.
+
+`r0006_00_spouse.png` is the spouse-number field from the locally supplied
+`Forms2/r0006/r0006_00.png`, after normal four-million-pixel page rendering,
+cropped at `(1300, 215, 1645, 305)`. The companion JSON contains the intersecting
+detector polygons translated to that crop (including overlapping detections).
+The number's style is uncertain while the heading triggers handwriting
+selection. Regression tests preserve all three selected number groups in the
+recognition input and saved areas, in all four orientations and both detection
+orders. Ink comparisons remove cell borders before measuring retention.

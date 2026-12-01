@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import cv2
@@ -7,10 +8,202 @@ from PIL import Image, ImageDraw, ImageFont
 
 from formextractor.area_matching import AreaTemplate, PageMatcher, PageTemplate
 from formextractor.areas import RecognitionArea, recognize_batch
+from formextractor.field_images import remove_area_borders
 from formextractor.paddle import LayoutResult, PaddleTextDetector
 from formextractor.text_regions import TextRegions, classify_text_regions
 
 DATA = Path(__file__).parent / "data"
+
+
+def reported_header():
+    with Image.open(DATA / "text_fields/r0004_00_header.png") as source:
+        image = source.convert("RGB")
+    polygons = np.array(json.loads(
+        (DATA / "text_fields/r0004_00_header-polygons.json").read_text(encoding="utf-8")
+    ), dtype=np.float32)
+    return image, polygons
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_uncertain_spouse_number_survives_handwriting_selection(tmp_path, turns, reverse):
+    with Image.open(DATA / "text_fields/r0006_00_spouse.png") as file:
+        source = file.convert("RGB")
+    polygons = np.array(json.loads(
+        (DATA / "text_fields/r0006_00_spouse-polygons.json").read_text(encoding="utf-8")
+    ), dtype=np.float32)
+    width, height = source.size
+    for _ in range(turns):
+        polygons = np.stack((polygons[:, :, 1], width - 1 - polygons[:, :, 0]), axis=2)
+        width, height = height, width
+    regions = polygons[::-1] if reverse else polygons
+    with source, source.rotate(90 * turns, expand=True) as rotated:
+        path = tmp_path / "spouse.png"
+        rotated.save(path)
+        pixels = np.asarray(rotated)
+        areas = []
+        boxes = []
+        # The three separately selected portions of the spouse's number.
+        for number, (left, right) in enumerate([(10, 120), (120, 205), (205, 340)], 1):
+            points = polygon((left, 10, right, 85))
+            width, height = source.size
+            for _ in range(turns):
+                points = np.column_stack((points[:, 1], width - points[:, 0]))
+                width, height = height, width
+            x1, y1 = points.min(axis=0)
+            x2, y2 = points.max(axis=0)
+            area = RecognitionArea(
+                number=number, page=1, kind="text" if number == 1 else "number",
+                x1=x1 / width, y1=y1 / height, x2=x2 / width, y2=y2 / height,
+            )
+            areas.append(area)
+            boxes.append(area.pixel_box(width, height))
+
+        class Detector:
+            def detect(self, image):
+                return regions
+
+            def detect_regions(self, image):
+                return classify_text_regions(image, regions)
+
+        received = []
+
+        class OCR:
+            def analyze(self, image, *, kind="text"):
+                received.append(np.asarray(image).copy())
+                return LayoutResult("42", {})
+
+        result = recognize_batch(
+            str(path), [str(path)], areas, "*.png",
+            layout=OCR(), text_detector=Detector(), save_areas=True,
+        )
+        assert result.rows[0].error is None
+        for box, crop in zip(boxes, received, strict=True):
+            x1, y1, x2, y2 = box
+            with Image.fromarray(pixels[y1:y2, x1:x2]) as raw, remove_area_borders(raw) as cleaned:
+                original = np.rot90(np.asarray(cleaned), -turns)
+            actual = np.rot90(crop, -turns)
+            # Ignore the heading and bottom rule; retain each digit group's ink.
+            body = np.min(original[32:65], axis=2) < 128
+            kept = np.min(actual[32:65], axis=2) < 128
+            assert body.sum() > 300
+            assert np.count_nonzero(body & kept) / body.sum() > 0.95
+        with Image.open(tmp_path / "areas/spouse_areas.png") as saved:
+            y = 0
+            for crop in received:
+                np.testing.assert_array_equal(
+                    np.asarray(saved)[y:y + crop.shape[0], :crop.shape[1]], crop
+                )
+                y += crop.shape[0]
+
+
+@pytest.mark.parametrize("perspective", [False, True])
+@pytest.mark.parametrize("has_handwriting", [False, True])
+@pytest.mark.parametrize("prefer_handwriting", [False, True])
+def test_uncertain_ink_follows_alignment_without_triggering_selection(
+    perspective, has_handwriting, prefer_handwriting
+):
+    with Image.new("RGB", (180, 80), "white") as source:
+        draw = ImageDraw.Draw(source)
+        for left, right in [(10, 40), (60, 90), (110, 150)]:
+            draw.rectangle((left, 20, right, 50), fill="black")
+        handwriting = np.zeros((80, 180), np.uint8)
+        uncertain = np.zeros_like(handwriting)
+        uncertain[20:51, 60:91] = uncertain[20:51, 110:151] = 255
+        if has_handwriting:
+            handwriting[20:51, 60:91] = 255
+        if perspective:
+            transform = cv2.getPerspectiveTransform(
+                polygon((0, 0, 179, 79)),
+                np.float32([[35, 40], [270, 60], [250, 180], [50, 150]]),
+            )
+            warp = cv2.warpPerspective
+        else:
+            transform = cv2.getRotationMatrix2D((90, 40), 17, 1.3)
+            transform[:, 2] += (65, 65)
+            warp = cv2.warpAffine
+        pixels = warp(np.asarray(source), transform, (320, 240), borderValue=(255, 255, 255))
+        regions = TextRegions(
+            [], warp(handwriting, transform, (320, 240), flags=cv2.INTER_NEAREST),
+            warp(uncertain, transform, (320, 240), flags=cv2.INTER_NEAREST),
+        )
+        with Image.fromarray(pixels) as target:
+            matcher = PageMatcher(target, text_regions=regions)
+            reference = PageTemplate(source)
+            matcher.alignments[reference] = (None, transform)
+            area = RecognitionArea(number=1, page=1, x1=0, y1=0, x2=1, y2=1)
+            template = AreaTemplate(source, area, reference=reference)
+            with matcher.crop(template, prefer_handwriting=prefer_handwriting) as crop:
+                with crop.resize(source.size) as normalized:
+                    result = np.asarray(normalized)
+            assert result[30:40, 120:140].max() < 10  # Uncertain value survives.
+            assert result[30:40, 70:80].max() < 10
+            printed = result[30:40, 20:30]
+            if prefer_handwriting and has_handwriting:
+                assert printed.min() > 245
+            else:
+                assert printed.max() < 10  # Uncertainty alone cannot hide print.
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_regular_cursive_survives_beside_scanned_bold_labels(turns, reverse):
+    source, polygons = reported_header()
+    with source:
+        pixels = np.asarray(source)
+        width, height = source.size
+        for _ in range(turns):
+            polygons = np.stack((polygons[:, :, 1], width - 1 - polygons[:, :, 0]), axis=2)
+            width, height = height, width
+        with Image.fromarray(np.rot90(pixels, turns)) as rotated:
+            regions = classify_text_regions(rotated, polygons[::-1] if reverse else polygons)
+        selected = np.rot90(regions.handwriting, -turns) != 0
+        ink = np.min(pixels, axis=2) < 128
+        # Name, street, and city bodies, excluding the few strokes touching print.
+        for box in [(15, 45, 655, 69), (15, 110, 315, 141), (20, 180, 360, 210)]:
+            x1, y1, x2, y2 = box
+            body = ink[y1:y2, x1:x2]
+            assert np.count_nonzero(body & selected[y1:y2, x1:x2]) / body.sum() > 0.98
+        # Bold address instructions must not replace the handwritten street.
+        heading = ink[85:100, 35:880]
+        assert np.count_nonzero(heading & selected[85:100, 35:880]) / heading.sum() < 0.02
+
+
+def test_reported_name_and_address_are_preserved_in_saved_areas(tmp_path):
+    source, polygons = reported_header()
+    path = tmp_path / "header.png"
+    with source:
+        source.save(path)
+    areas = [
+        RecognitionArea(number=n, page=1, x1=0, y1=y1 / 220, x2=1, y2=y2 / 220)
+        for n, (y1, y2) in enumerate([(0, 75), (75, 145), (145, 220)], 1)
+    ]
+
+    class Detector:
+        def detect(self, image):
+            return polygons
+
+        def detect_regions(self, image):
+            return classify_text_regions(image, polygons)
+
+    received = []
+
+    class OCR:
+        def analyze(self, image):
+            received.append(np.asarray(image).copy())
+            return LayoutResult("captured", {})
+
+    result = recognize_batch(
+        str(path), [str(path)], areas, "*.png",
+        layout=OCR(), text_detector=Detector(), save_areas=True,
+    )
+    assert result.rows[0].error is None
+    with Image.open(tmp_path / "areas/header_areas.png") as saved:
+        pixels = np.asarray(saved)
+        np.testing.assert_array_equal(pixels, np.vstack(received))
+        for y1, y2, right in [(45, 69, 655), (110, 141, 315), (180, 210, 360)]:
+            assert np.count_nonzero(pixels[y1:y2, 20:right, 0] < 128) > 800
+        assert np.count_nonzero(pixels[85:100, 35:880, 0] < 128) < 20
 
 
 def polygon(box):

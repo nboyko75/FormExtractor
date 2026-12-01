@@ -124,7 +124,7 @@ class PageMatcher:
     def __init__(self, image: Image.Image, *, text_regions=()) -> None:
         self.rgb = np.asarray(image)
         self.crop_pixels = (
-            np.dstack((self.rgb, text_regions.handwriting))
+            np.dstack((self.rgb, text_regions.crop_mask()))
             if isinstance(text_regions, TextRegions) else self.rgb
         )
         self.gray = cv2.cvtColor(self.rgb, cv2.COLOR_RGB2GRAY)
@@ -140,9 +140,13 @@ class PageMatcher:
             pixels = np.asarray(crop)
             rgb = pixels[:, :, :3].copy()
             if prefer_handwriting and pixels.shape[2] == 4:
-                selected = pixels[:, :, 3] >= 128
+                # Uncertain text must survive selection, but cannot trigger it.
+                # A misclassified label or stray pen stroke would otherwise
+                # erase a whole value whose style could not be established.
+                selected = pixels[:, :, 3] >= 32
+                handwriting = pixels[:, :, 3] >= 192
                 ink = np.min(rgb, axis=2) < 210
-                if np.count_nonzero(selected & ink) >= 3:
+                if np.count_nonzero(handwriting & ink) >= 3:
                     rgb[~selected] = 255
             return Image.fromarray(rgb)
 
