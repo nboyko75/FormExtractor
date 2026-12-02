@@ -193,6 +193,51 @@ def test_rotation_is_page_specific_and_is_sent_to_recognition(form, tmp_path):
     assert form.rotate_button.instate(["disabled"])
 
 
+@pytest.mark.parametrize("size", [(300, 200), (1200, 1800)])
+def test_pdf_rotation_and_inverse_restore_preview_even_after_reopen(form, tmp_path, size):
+    import numpy as np
+
+    path = tmp_path / "roundtrip.pdf"
+    width, height = size
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=width, height=height)
+        page.draw_rect(
+            pymupdf.Rect(.18 * width, .28 * height, .22 * width, .32 * height),
+            color=None, fill=(0, 0, 1),
+        )
+        doc.save(path)
+    form.load_document(path)
+    original_size = form.preview.size
+    original_pixels = form.preview.tobytes()
+    form.area_editor.areas = [
+        RecognitionArea(number=1, page=1, x1=.18, y1=.28, x2=.22, y2=.32)
+    ]
+    for _ in range(2):
+        form.toggle_rotation()
+        form._preview_rotation(17)
+        form._commit_rotation(17)
+        form.load_document(path)
+        form.toggle_rotation()
+        form._preview_rotation(-17)
+        assert form.preview.size == original_size
+        assert form.preview.tobytes() == original_pixels
+        form._commit_rotation(-17)
+        assert not form.test_errors
+        assert form.preview.size == original_size
+        assert form.preview.tobytes() == original_pixels
+        # Area centers follow the actual content even when rendering hits its
+        # pixel limit and uses different resolutions before and after rotation.
+        pixels = np.asarray(form.preview)
+        ys, xs = np.where((pixels[:, :, 0] < 20) & (pixels[:, :, 2] > 235))
+        area = form.area_editor.areas[0]
+        assert (area.x1 + area.x2) / 2 == pytest.approx(
+            (xs.mean() + .5) / original_size[0], abs=.002
+        )
+        assert (area.y1 + area.y2) / 2 == pytest.approx(
+            (ys.mean() + .5) / original_size[1], abs=.002
+        )
+
+
 def test_import_button_preview_and_initial_states(form, image_path, monkeypatch):
     assert form.notebook.tab(0, "text") == "Text"
     assert form.notebook.select() == str(form.text_editor.master)

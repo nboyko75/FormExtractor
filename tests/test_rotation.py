@@ -100,6 +100,49 @@ def test_pdf_rotation_preserves_text_other_pages_and_metadata(tmp_path, angle):
                 assert saved[0].rect == pymupdf.Rect(0, 0, 200, 300)
 
 
+@pytest.mark.parametrize("existing_rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("angles", [(17, -17), (17, 90, -17, -90), (13.5, 22.2, -35.7)])
+def test_pdf_inverse_rotations_restore_bounds_and_content(tmp_path, existing_rotation, angles):
+    path = tmp_path / "roundtrip.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=320, height=220)
+        page.draw_rect(pymupdf.Rect(25, 35, 85, 65), color=None, fill=(0, 0, 1))
+        page.insert_text((100, 100), "Original content")
+        page.set_cropbox(pymupdf.Rect(10, 20, 310, 200))
+        page.set_rotation(existing_rotation)
+        original_rect = page.rect
+        original_cropbox = page.cropbox
+        original_pixels = page.get_pixmap().samples
+        doc.save(path)
+    for _ in range(3):
+        for angle in angles:
+            with rotated_document(path, 1, angle):
+                pass
+        with pymupdf.open(path) as doc:
+            assert doc[0].rect == original_rect
+            assert doc[0].cropbox == original_cropbox
+            assert doc[0].get_pixmap().samples == original_pixels
+            assert "Original content" in doc[0].get_text()
+
+
+def test_repeated_pdf_rotation_matches_a_single_total_rotation(tmp_path):
+    path = tmp_path / "repeated.pdf"
+    direct = tmp_path / "direct.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=300, height=200)
+        page.draw_rect(pymupdf.Rect(20, 30, 80, 60), color=None, fill=(0, 0, 1))
+        doc.save(path)
+    direct.write_bytes(path.read_bytes())
+    for angle in (17, 10, -5):
+        with rotated_document(path, 1, angle):
+            pass
+    with rotated_document(direct, 1, 22):
+        pass
+    with pymupdf.open(path) as repeated, pymupdf.open(direct) as expected:
+        assert repeated[0].rect == expected[0].rect
+        assert repeated[0].get_pixmap().samples == expected[0].get_pixmap().samples
+
+
 def test_pdf_annotations_are_preserved_or_rotation_is_rejected_without_changes(tmp_path):
     path = tmp_path / "notes.pdf"
     with pymupdf.open() as doc:
@@ -115,6 +158,49 @@ def test_pdf_annotations_are_preserved_or_rotation_is_rejected_without_changes(t
     with rotated_document(path, 1, 90):
         with pymupdf.open(path) as saved:
             assert next(saved[0].annots()).info["content"] == "Important note"
+
+
+def test_annotations_added_after_free_rotation_are_not_discarded(tmp_path):
+    path = tmp_path / "annotated.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((40, 40), "Original")
+        doc.save(path)
+    with rotated_document(path, 1, 17):
+        pass
+    with pymupdf.open(path) as doc:
+        doc[0].add_text_annot((50, 70), "New note")
+        doc.saveIncr()
+    for angle in (90, -90):
+        with rotated_document(path, 1, angle):
+            pass
+        with pymupdf.open(path) as doc:
+            assert next(doc[0].annots()).info["content"] == "New note"
+    original = path.read_bytes()
+    with pytest.raises(ExtractionError, match="multiple of 90"):
+        with rotated_document(path, 1, -17):
+            pytest.fail("Restoring the original must not discard newly added annotations")
+    assert path.read_bytes() == original
+
+
+def test_failed_pdf_area_save_preserves_rotation_state(tmp_path):
+    path = tmp_path / "rollback.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page(width=300, height=200)
+        page.insert_text((30, 40), "Original")
+        original_pixels = page.get_pixmap().samples
+        doc.save(path)
+    with rotated_document(path, 1, 17):
+        pass
+    before = path.read_bytes()
+    with pytest.raises(OSError, match="settings"):
+        with rotated_document(path, 1, -17):
+            raise OSError("Cannot save settings")
+    assert path.read_bytes() == before
+    with rotated_document(path, 1, -17):
+        pass
+    with pymupdf.open(path) as doc:
+        assert doc[0].get_pixmap().samples == original_pixels
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_failed_related_save_rolls_back_the_original_bytes(tmp_path):

@@ -59,6 +59,19 @@ def _normalize(image: Image.Image, max_pixels: int, rotation: int) -> Image.Imag
     return result
 
 
+def render_pdf_page(page, *, dpi=200, max_pixels=4_000_000):
+    """Render an owned PDF preview with the same resolution limit as extraction."""
+    area = page.rect.width * page.rect.height
+    if area <= 0:
+        raise ExtractionError(f"PDF page {page.number + 1} has invalid dimensions")
+    scale = min(dpi / 72, math.sqrt(max_pixels / area))
+    pixmap = page.get_pixmap(
+        matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csRGB, alpha=False
+    )
+    with Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples) as image:
+        return _normalize(image, max_pixels, 0)
+
+
 def iter_pages(
     source: Path,
     *,
@@ -85,17 +98,10 @@ def iter_pages(
                 raise ExtractionError("Password-protected PDFs must be unlocked before extraction")
             for number in parse_pages(pages, len(document)):
                 page = document[number - 1]
-                area = page.rect.width * page.rect.height
-                if area <= 0:
-                    raise ExtractionError(f"PDF page {number} has invalid dimensions")
-                scale = min(dpi / 72, math.sqrt(max_pixels / area))
-                pixmap = page.get_pixmap(
-                    matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csRGB, alpha=False
-                )
-                image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
-                normalized = _normalize(image, max_pixels, rotation)
-                image.close()
-                del pixmap
+                normalized = render_pdf_page(page, dpi=dpi, max_pixels=max_pixels)
+                if rotation:
+                    with normalized:
+                        normalized = normalized.rotate(-rotation, expand=True)
                 try:
                     yield DocumentPage(number, normalized)
                 finally:

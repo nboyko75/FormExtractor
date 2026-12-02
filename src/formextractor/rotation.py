@@ -10,7 +10,32 @@ from pathlib import Path
 import pymupdf
 from PIL import Image, ImageOps
 
+from .documents import render_pdf_page
 from .errors import ExtractionError
+
+_PDF_ROTATION_KEY = "FormExtractorRotation"
+
+
+def _pdf_rotation_state(document, page):
+    kind, reference = document.xref_get_key(page.xref, f"{_PDF_ROTATION_KEY}/Original")
+    if kind != "xref":
+        return None
+    _, angle = document.xref_get_key(page.xref, f"{_PDF_ROTATION_KEY}/Angle")
+    return int(reference.split()[0]), float(angle)
+
+
+def pdf_rotation_base(source, number):
+    """Return the unexpanded preview and saved angle, if this PDF was freely rotated."""
+    with pymupdf.open(source) as document:
+        page = document[number - 1]
+        state = _pdf_rotation_state(document, page)
+        if state is None:
+            return None
+        original, angle = state
+        angle = (angle + page.rotation) % 360
+        document.xref_copy(original, page.xref)
+        page = document.reload_page(page)
+        return render_pdf_page(page, dpi=120, max_pixels=2_000_000), angle
 
 
 def _rotate_pdf(source, destination, number, angle):
@@ -18,19 +43,43 @@ def _rotate_pdf(source, destination, number, angle):
         if document.needs_pass:
             raise ExtractionError("Unlock this PDF before rotating it.")
         page = document[number - 1]
+        old_size = (page.rect.width, page.rect.height)
+        quarter_turn = angle % 90 == 0
+        if not quarter_turn and (
+            list(page.annots() or ()) or list(page.widgets() or ()) or page.get_links()
+        ):
+            raise ExtractionError(
+                "This PDF page has annotations, links, or form fields. "
+                "Use a multiple of 90 degrees to preserve them."
+            )
+        state = _pdf_rotation_state(document, page)
+        if state is not None and not quarter_turn:
+            original_xref, previous_angle = state
+            angle = (previous_angle + page.rotation + angle) % 360
+        # Avoid tiny floating point remainders turning an inverse rotation into
+        # another free rotation instead of restoring the original page exactly.
+        if math.isclose(angle, round(angle / 90) * 90, abs_tol=1e-8):
+            angle = round(angle / 90) * 90 % 360
+        if state is not None and not quarter_turn and angle % 90 == 0:
+            document.xref_copy(original_xref, page.xref)
+            page = document.reload_page(page)
         if angle % 90 == 0:
             page.set_rotation((page.rotation + int(angle)) % 360)
         else:
             # Page rotation metadata only supports quarter turns. For free
             # rotation, place the original vector content into the same page
             # object, retaining other pages, metadata, and bookmark destinations.
-            if list(page.annots() or ()) or list(page.widgets() or ()) or page.get_links():
-                raise ExtractionError(
-                    "This PDF page has annotations, links, or form fields. "
-                    "Use a multiple of 90 degrees to preserve them."
-                )
             with pymupdf.open(source) as original:
                 original_page = original[number - 1]
+                if state is not None:
+                    original.xref_copy(original_xref, original_page.xref)
+                    original_page = original.reload_page(original_page)
+                else:
+                    # Keep the original page dictionary and its vector/image
+                    # resources inside the PDF. Later saves and app restarts can
+                    # reuse them without rotating already-expanded margins.
+                    original_xref = document.get_new_xref()
+                    document.update_object(original_xref, document.xref_object(page.xref))
                 original_page.remove_rotation()
                 width, height = original_page.rect.width, original_page.rect.height
                 sine, cosine = (
@@ -47,9 +96,17 @@ def _rotate_pdf(source, destination, number, angle):
                 document.update_object(empty, "<<>>")
                 document.update_stream(empty, b"")
                 page.set_contents(empty)
+                # Do not modify resources shared with the retained original.
+                document.xref_set_key(page.xref, "Resources", "<<>>")
                 if original_page.get_contents():
                     page.show_pdf_page(page.rect, original, number - 1, rotate=-angle)
+                document.xref_set_key(
+                    page.xref, _PDF_ROTATION_KEY,
+                    f"<</Original {original_xref} 0 R /Angle {angle}>>",
+                )
+        new_size = (page.rect.width, page.rect.height)
         document.save(destination, garbage=3, deflate=True, encryption=pymupdf.PDF_ENCRYPT_KEEP)
+        return old_size, new_size
 
 
 def _rotate_image(source, destination, number, angle):
@@ -92,7 +149,10 @@ def _rotate_image(source, destination, number, angle):
 
 @contextmanager
 def rotated_document(source: Path, number: int, angle: float):
-    """Atomically rewrite the original, rolling back if related area saving fails."""
+    """Rewrite atomically, yielding PDF point sizes for related area saving.
+
+    Roll back the document if saving the related areas fails.
+    """
     if not math.isfinite(angle) or number < 1:
         raise ExtractionError("Invalid page rotation")
     source = Path(source)
@@ -105,9 +165,10 @@ def rotated_document(source: Path, number: int, angle: float):
         ) as handle:
             temporary = Path(handle.name)
         if source.suffix.lower() == ".pdf":
-            _rotate_pdf(source, temporary, number, angle % 360)
+            sizes = _rotate_pdf(source, temporary, number, angle % 360)
         else:
             _rotate_image(source, temporary, number, angle % 360)
+            sizes = None
         after = source.stat()
         if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
             raise ExtractionError(
@@ -121,7 +182,7 @@ def rotated_document(source: Path, number: int, angle: float):
         shutil.copymode(source, temporary)
         os.replace(temporary, source)
         try:
-            yield
+            yield sizes
         except BaseException:
             try:
                 os.replace(backup, source)

@@ -24,7 +24,7 @@ from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
 from .output import to_text, validate_output_path, write_output
 from .recognition_types import AREA_KINDS
-from .rotation import rotate_areas, rotate_page, rotated_document
+from .rotation import pdf_rotation_base, rotate_areas, rotate_page, rotated_document
 from .rotation_control import RotationControl
 from .schema import DocumentResult
 from .settings import load_language, load_settings, save_language, update_settings
@@ -77,6 +77,8 @@ class MainForm:
         self._batch_started = False
         self.preview: Image.Image | None = None
         self.preview_base: Image.Image | None = None
+        self.rotation_base: Image.Image | None = None
+        self.rotation_base_angle = 0
         self.photo: ImageTk.PhotoImage | None = None
         self.page_number = 1
         self.page_count = 0
@@ -688,6 +690,10 @@ class MainForm:
         self._update_controls()
 
     def _set_page_preview(self, image):
+        if self.rotation_base is not None:
+            self.rotation_base.close()
+            self.rotation_base = None
+        self.rotation_base_angle = 0
         if self.preview_base is not None:
             self.preview_base.close()
         self.preview_base = image
@@ -696,9 +702,19 @@ class MainForm:
     def _preview_rotation(self, angle, *, redraw=True):
         if self.preview_base is None:
             return
+        base, total_angle = self.preview_base, angle
+        if angle % 360 and self.source.suffix.lower() == ".pdf":
+            if self.rotation_base is None:
+                original = pdf_rotation_base(self.source, self.page_number)
+                if original is None:
+                    self.rotation_base = self.preview_base.copy()
+                else:
+                    self.rotation_base, self.rotation_base_angle = original
+            base = self.rotation_base
+            total_angle = (self.rotation_base_angle + angle) % 360
         if self.preview is not None:
             self.preview.close()
-        self.preview = rotate_page(self.preview_base, angle)
+        self.preview = rotate_page(base, total_angle)
         if redraw:
             self._draw_preview()
 
@@ -723,10 +739,13 @@ class MainForm:
         saved_preview = None
         settings_failed = False
         try:
-            self.area_editor.areas = rotate_areas(
-                old_areas, self.page_number, self.preview_base.size, self.preview.size, angle
-            )
-            with rotated_document(self.source, self.page_number, angle):
+            with rotated_document(self.source, self.page_number, angle) as pdf_sizes:
+                # PDF preview rendering can change resolution as bounds change.
+                # Transform areas in page points, which keep a constant scale.
+                old_size, new_size = pdf_sizes or (self.preview_base.size, self.preview.size)
+                self.area_editor.areas = rotate_areas(
+                    old_areas, self.page_number, old_size, new_size, angle
+                )
                 saved_preview, _ = load_preview(self.source, self.page_number)
                 if not self._persist_settings():
                     settings_failed = True
@@ -1184,6 +1203,8 @@ class MainForm:
             self.preview.close()
         if self.preview_base is not None:
             self.preview_base.close()
+        if self.rotation_base is not None:
+            self.rotation_base.close()
         self.root.quit()
         self.root.destroy()
 
