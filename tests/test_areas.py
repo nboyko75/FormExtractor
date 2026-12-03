@@ -328,6 +328,10 @@ def test_area_validation_and_preferences_preserve_unrelated_settings(tmp_path):
     assert read_areas([legacy])[0].kind == "text"
     assert read_areas([{**valid, "kind": "date"}])[0].kind == "date"
     assert read_areas([{**valid, "kind": "unknown"}]) == []
+    legacy = {key: value for key, value in valid.items() if key != "source_type"}
+    assert read_areas([legacy])[0].source_type == "handwritten"
+    assert read_areas([{**valid, "source_type": "printed"}])[0].source_type == "printed"
+    assert read_areas([{**valid, "source_type": "unknown"}]) == []
     with pytest.raises(ValueError):
         area(x1=0.8, x2=0.2)
     path = tmp_path / "settings.json"

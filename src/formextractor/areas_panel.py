@@ -2,8 +2,8 @@
 
 from tkinter import ttk
 
-from .recognition_types import AREA_KINDS
-from .widgets import ToolTip
+from .recognition_types import AREA_KINDS, AREA_SOURCE_TYPES
+from .widgets import ToolTip, bind_clipboard_shortcuts
 
 
 class AreasPanel(ttk.Frame):
@@ -20,12 +20,14 @@ class AreasPanel(ttk.Frame):
             row=0, column=0, sticky="w", pady=(0, 6)
         )
         self.tree = ttk.Treeview(
-            self, columns=("number", "name", "kind"), show="headings", selectmode="browse", height=6
+            self, columns=("number", "name", "kind", "source_type"),
+            show="headings", selectmode="browse", height=6
         )
         for column, title, width in (
             ("number", "area_serial_number", 110),
             ("name", "area_name", 180),
             ("kind", "area_type", 100),
+            ("source_type", "area_source_type", 170),
         ):
             self.tree.heading(column, text=tr(title))
             self.tree.column(column, width=width, minwidth=60, stretch=column == "name")
@@ -81,6 +83,7 @@ class AreasPanel(ttk.Frame):
                     area.number,
                     area.name or self.tr("area_number", number=area.number),
                     self.tr(f"area_type_{area.kind}"),
+                    self.tr(f"area_source_type_{area.source_type}"),
                 ),
             )
         if selected and selected[0] in self.rows:
@@ -120,7 +123,9 @@ class AreasPanel(ttk.Frame):
 
     def _edit_clicked_cell(self, event):
         row = self.tree.identify_row(event.y)
-        column = {"#2": "name", "#3": "kind"}.get(self.tree.identify_column(event.x))
+        column = {"#2": "name", "#3": "kind", "#4": "source_type"}.get(
+            self.tree.identify_column(event.x)
+        )
         if row and column:
             self.begin_edit(row, column)
         return "break"
@@ -133,7 +138,7 @@ class AreasPanel(ttk.Frame):
 
     def begin_edit(self, row, column):
         self.finish_edit()
-        if not self.area_editor.enabled or column not in ("name", "kind"):
+        if not self.area_editor.enabled or column not in ("name", "kind", "source_type"):
             return
         area = self.rows.get(row)
         box = self.tree.bbox(row, column)
@@ -141,19 +146,24 @@ class AreasPanel(ttk.Frame):
             return
         self.tree.selection_set(row)
         self.tree.focus(row)
-        if column == "kind":
+        if column in ("kind", "source_type"):
+            choices, prefix = (
+                (AREA_KINDS, "area_type") if column == "kind"
+                else (AREA_SOURCE_TYPES, "area_source_type")
+            )
             widget = ttk.Combobox(
                 self.tree,
                 state="readonly",
-                values=[self.tr(f"area_type_{kind}") for kind in AREA_KINDS],
+                values=[self.tr(f"{prefix}_{choice}") for choice in choices],
             )
-            widget.current(AREA_KINDS.index(area.kind))
+            widget.current(choices.index(getattr(area, column)))
             widget.bind("<<ComboboxSelected>>", lambda event: self.finish_edit())
         else:
             widget = ttk.Entry(self.tree)
             widget.insert(0, area.name or self.tr("area_number", number=area.number))
             widget.selection_range(0, "end")
         self.cell_editor = widget
+        bind_clipboard_shortcuts(widget)
         self.edit_target = area, column
         widget.place(x=box[0], y=box[1], width=box[2], height=box[3])
         widget.focus_set()
@@ -185,6 +195,11 @@ class AreasPanel(ttk.Frame):
             return
         if column == "kind":
             value = next(kind for kind in AREA_KINDS if self.tr(f"area_type_{kind}") == value)
+        elif column == "source_type":
+            value = next(
+                source for source in AREA_SOURCE_TYPES
+                if self.tr(f"area_source_type_{source}") == value
+            )
         else:
             value = value or None
             if area.name is None and value == self.tr("area_number", number=area.number):

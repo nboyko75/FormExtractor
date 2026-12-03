@@ -6,6 +6,26 @@ from tkinter import ttk
 from PIL import Image, ImageDraw, ImageTk
 
 
+def clipboard_shortcut(event):
+    """Dispatch Windows clipboard shortcuts by virtual key, independent of layout."""
+    if event.widget.tk.call("tk", "windowingsystem") != "win32":
+        return None
+    # AltGr is reported as Ctrl+Alt on Windows and must keep typing characters.
+    if not event.state & 0x4 or event.state & (0x8 | 0x20000):
+        return None
+    action = {0x43: "Copy", 0x58: "Cut", 0x56: "Paste"}.get(event.keycode)
+    if action is None:
+        return None
+    event.widget.event_generate(f"<<{action}>>")
+    # This widget binding precedes Tk's class binding: do not paste twice when
+    # the active layout is English. Virtual events retain readonly/disabled rules.
+    return "break"
+
+
+def bind_clipboard_shortcuts(widget):
+    widget.bind("<Control-KeyPress>", clipboard_shortcut, add=True)
+
+
 def zoom_icon(owner: tk.Misc, *, plus: bool, disabled: bool = False) -> ImageTk.PhotoImage:
     """Draw a magnifying glass with a plus or minus, without font-dependent glyphs."""
     size = max(20, round(20 * owner.winfo_fpixels("1i") / 96))

@@ -27,3 +27,12 @@ The number's style is uncertain while the heading triggers handwriting
 selection. Regression tests preserve all three selected number groups in the
 recognition input and saved areas, in all four orientations and both detection
 orders. Ink comparisons remove cell borders before measuring retention.
+
+`r0001_00_numbers.png` is the two number rows from the current local
+`Forms2/r0001/r0001_00.png`, rendered at the normal four-million-pixel limit
+and cropped at `(1280, 175, 1690, 415)`. The companion JSON contains intersecting
+Paddle detector polygons translated into this crop. The saved selections for
+areas 4–9 reproduce erased `A51`, `88`, and `7626`, the retained spouse heading,
+and the small `22` field. Tests check handwriting retention, printed heading
+removal, strokes beyond the detector's truncated boxes, all four rotations,
+both detection orders, and parity between saved crops and recognition inputs.

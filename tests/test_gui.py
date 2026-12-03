@@ -975,11 +975,12 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
         "Serial Number",
         "Name",
         "Type",
+        "Source type",
     ]
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Text"),
-        ("2", "Area 2", "Number"),
-        ("3", "Area 3", "Date"),
+        ("1", "Area 1", "Text", "Handwritten text"),
+        ("2", "Area 2", "Number", "Handwritten text"),
+        ("3", "Area 3", "Date", "Handwritten text"),
     ]
     assert panel.winfo_rooty() > form.notebook.winfo_rooty() + form.notebook.winfo_height()
     panel.begin_edit(str(id(first)), "number")
@@ -1002,11 +1003,22 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     panel.cell_editor.event_generate("<<ComboboxSelected>>")
     assert first.kind == "number"
     assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Number"
+    panel.begin_edit(str(id(first)), "source_type")
+    combo = panel.cell_editor
+    assert str(combo.cget("state")) == "readonly"
+    assert combo.cget("values") == ("Handwritten text", "Printed text")
+    combo.tk.call("ttk::combobox::Post", str(combo))
+    form.root.update()
+    assert panel.cell_editor is combo
+    combo.tk.call("ttk::combobox::Unpost", str(combo))
+    combo.current(1)
+    combo.event_generate("<<ComboboxSelected>>")
+    assert first.source_type == "printed"
     panel.down_button.invoke()
     assert form.area_editor.areas == [second, first, third]
     assert [area.number for area in form.area_editor.areas] == [1, 2, 3]
     assert panel.selected_area() is first
-    assert tree.item(str(id(first)), "values") == ("2", "Invoice total", "Number")
+    assert tree.item(str(id(first)), "values") == ("2", "Invoice total", "Number", "Printed text")
     panel.up_button.invoke()
     assert form.area_editor.areas == [first, second, third]
     assert panel.up_button.instate(["disabled"])
@@ -1015,10 +1027,35 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     form.load_document(image_path)
     assert [area.model_dump() for area in form.area_editor.areas] == expected
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Number"),
-        ("2", "Invoice total", "Number"),
-        ("3", "Area 3", "Date"),
+        ("1", "Area 1", "Number", "Handwritten text"),
+        ("2", "Invoice total", "Number", "Printed text"),
+        ("3", "Area 3", "Date", "Handwritten text"),
     ]
+
+
+def test_source_type_edit_cancels_and_commits_to_recognition_job(form, image_path):
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(image_path)
+    draw_area(form)
+    form.root.update()
+    panel = form.areas_panel
+    area = form.area_editor.areas[0]
+    row = str(id(area))
+    panel.begin_edit(row, "source_type")
+    panel.cell_editor.current(1)
+    panel._end_edit(commit=False)
+    assert area.source_type == "handwritten"
+    panel.begin_edit(row, "source_type")
+    panel.cell_editor.current(1)
+    form.job_factory = FakeJob
+    form.recognize()
+    assert form.job.options["areas"][0]["source_type"] == "printed"
+    panel.begin_edit(row, "source_type")
+    assert panel.cell_editor is None
+    form.stop_recognition()
+    draw_area(form, kind="number")
+    assert form.area_editor.areas[-1].source_type == "handwritten"
 
 
 def test_area_edits_cancel_and_lock_during_recognition(form, image_path):
@@ -1086,7 +1123,9 @@ def test_area_deletion_renumbers_all_pages_and_grid(form, tmp_path, from_panel):
     (remaining,) = form.area_editor.areas
     assert (remaining.number, remaining.page) == (1, 2)
     tree = form.areas_panel.tree
-    assert [tree.item(row, "values") for row in tree.get_children()] == [("1", "Area 1", "Date")]
+    assert [tree.item(row, "values") for row in tree.get_children()] == [
+        ("1", "Area 1", "Date", "Handwritten text")
+    ]
     form.turn_page(1)
     assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Date"
     form.load_document(source)

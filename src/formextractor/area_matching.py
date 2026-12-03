@@ -6,6 +6,7 @@ from PIL import Image
 
 from .errors import ExtractionError
 from .form_alignment import RuledPage
+from .recognition_types import AreaSourceType
 from .text_regions import TextRegions, table_border_mask
 
 
@@ -134,12 +135,19 @@ class PageMatcher:
         self.ruled_page = None
         self.alignments = {}
 
-    def crop(self, template: AreaTemplate, *, prefer_handwriting=False) -> Image.Image:
-        """Align all pixels together, then select handwriting within this area only."""
+    def crop(
+        self, template: AreaTemplate, *, prefer_handwriting=False,
+        source_type: AreaSourceType | None = None,
+    ) -> Image.Image:
+        """Align all pixels together, then apply this area's source-type selection."""
         with self._crop(template) as crop:
             pixels = np.asarray(crop)
             rgb = pixels[:, :, :3].copy()
-            if prefer_handwriting and pixels.shape[2] == 4:
+            if source_type == "printed" and pixels.shape[2] == 4:
+                # Retain print and uncertain text, removing only positively
+                # classified handwriting. Matching always uses the full form.
+                rgb[pixels[:, :, 3] >= 192] = 255
+            elif (source_type == "handwritten" or prefer_handwriting) and pixels.shape[2] == 4:
                 # Uncertain text must survive selection, but cannot trigger it.
                 # A misclassified label or stray pen stroke would otherwise
                 # erase a whole value whose style could not be established.

@@ -4,6 +4,8 @@ from typing import Literal
 
 AreaKind = Literal["text", "number", "date"]
 AREA_KINDS = ("text", "number", "date")
+AreaSourceType = Literal["handwritten", "printed"]
+AREA_SOURCE_TYPES = ("handwritten", "printed")
 AREA_CHARACTERS = {
     "number": "0123456789.,+- ",
     "date": "0123456789./- ",

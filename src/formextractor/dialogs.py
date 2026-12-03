@@ -9,6 +9,7 @@ from tkinter import ttk
 from xml.etree import ElementTree
 
 from .settings import LANGUAGES
+from .widgets import bind_clipboard_shortcuts
 
 WEBSITE = "https://nboyko75.github.io/NBWebsite/"
 
@@ -60,6 +61,7 @@ class SettingsForm:
             width=34,
         )
         self.language_box.grid(row=1, column=0, sticky="ew")
+        bind_clipboard_shortcuts(self.language_box)
         buttons = ttk.Frame(self.window, padding=(16, 0, 16, 16))
         buttons.pack(fill="x")
         self.cancel_button = ttk.Button(buttons, text=tr("cancel"), command=self.close)

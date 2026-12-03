@@ -130,11 +130,14 @@ def test_stop_ends_a_running_worker_without_waiting_for_its_work():
 
 
 def test_worker_streams_partial_rows_before_batch_completion(monkeypatch):
-    area = RecognitionArea(number=1, page=1, x1=0, y1=0, x2=1, y2=1)
+    area = RecognitionArea(
+        number=1, page=1, x1=0, y1=0, x2=1, y2=1, source_type="printed"
+    )
     row = BatchRow(file="scan.png", values=["Recognized area"])
 
     def recognize(source, sources, areas, mask, *, language, save_areas, on_file, on_row):
         assert save_areas is True
+        assert areas[0].source_type == "printed"
         on_file(sources[0])
         on_row(row)
         return BatchResult(

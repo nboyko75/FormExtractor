@@ -15,6 +15,98 @@ from formextractor.text_regions import TextRegions, classify_text_regions
 DATA = Path(__file__).parent / "data"
 
 
+NUMBER_BOXES = [
+    (50, 26, 158, 115), (151, 34, 238, 107), (235, 38, 382, 113),
+    (35, 108, 167, 185), (149, 102, 243, 189), (233, 106, 395, 191),
+]
+
+
+def reported_numbers():
+    with Image.open(DATA / "text_fields/r0001_00_numbers.png") as source:
+        image = source.convert("RGB")
+    polygons = np.array(json.loads(
+        (DATA / "text_fields/r0001_00_numbers-polygons.json").read_text(encoding="utf-8")
+    ), dtype=np.float32)
+    return image, polygons
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_regular_numbers_and_undetected_strokes_survive_without_headings(turns, reverse):
+    source, polygons = reported_numbers()
+    with source:
+        original = np.asarray(source)
+        width, height = source.size
+        for _ in range(turns):
+            polygons = np.stack((polygons[:, :, 1], width - 1 - polygons[:, :, 0]), axis=2)
+            width, height = height, width
+        with source.rotate(90 * turns, expand=True) as rotated:
+            regions = classify_text_regions(rotated, polygons[::-1] if reverse else polygons)
+        mask = np.rot90(regions.crop_mask(), -turns)
+        for index, (x1, _, x2, _) in enumerate(NUMBER_BOXES):
+            # Body strips avoid the few strokes physically touching a heading.
+            y1, y2 = (80, 98) if index < 3 else (142, 165)
+            ink = np.min(original[y1:y2, x1:x2], axis=2) < 128
+            kept = mask[y1:y2, x1:x2] >= 32
+            assert ink.sum() > 200
+            assert np.count_nonzero(ink & kept) / ink.sum() > 0.98
+        # The detector misses the end of 7626 and the start of A57 entirely.
+        for x1, y1, x2, y2 in [(320, 68, 380, 98), (35, 140, 55, 165)]:
+            ink = np.min(original[y1:y2, x1:x2], axis=2) < 128
+            assert ink.sum() > 30
+            assert np.all(mask[y1:y2, x1:x2][ink] >= 32)
+        for x1, y1, x2, y2 in [(67, 50, 295, 63), (63, 112, 340, 125)]:
+            ink = np.min(original[y1:y2, x1:x2], axis=2) < 128
+            kept = mask[y1:y2, x1:x2] >= 32
+            assert np.count_nonzero(ink & kept) / ink.sum() < 0.03
+
+
+def test_reported_six_number_crops_are_saved_as_sent_to_recognition(tmp_path):
+    source, polygons = reported_numbers()
+    path = tmp_path / "numbers.png"
+    with source:
+        source.save(path)
+        width, height = source.size
+    areas = [
+        RecognitionArea(
+            number=n, page=1, kind="text" if n in (4, 7) else "number",
+            x1=x1 / width, y1=y1 / height, x2=x2 / width, y2=y2 / height,
+        )
+        for n, (x1, y1, x2, y2) in enumerate(NUMBER_BOXES, 4)
+    ]
+
+    class Detector:
+        def detect(self, image):
+            return polygons
+
+        def detect_regions(self, image):
+            return classify_text_regions(image, polygons)
+
+    received = []
+
+    class OCR:
+        def analyze(self, image, *, kind="text"):
+            received.append(np.asarray(image).copy())
+            return LayoutResult("42", {})
+
+    result = recognize_batch(
+        str(path), [str(path)], areas, "*.png",
+        layout=OCR(), text_detector=Detector(), save_areas=True,
+    )
+    assert result.rows[0].error is None
+    assert len(received) == 6
+    with Image.open(tmp_path / "areas/numbers_areas.png") as saved:
+        y = 0
+        for index, crop in enumerate(received):
+            np.testing.assert_array_equal(
+                np.asarray(saved)[y:y + crop.shape[0], :crop.shape[1]], crop
+            )
+            _, top, _, _ = areas[index].pixel_box(width, height)
+            body_top, body_bottom = (80, 98) if index < 3 else (142, 165)
+            assert np.count_nonzero(crop[body_top - top:body_bottom - top, :, 0] < 128) > 200
+            y += crop.shape[0]
+
+
 def reported_header():
     with Image.open(DATA / "text_fields/r0004_00_header.png") as source:
         image = source.convert("RGB")
@@ -100,8 +192,9 @@ def test_uncertain_spouse_number_survives_handwriting_selection(tmp_path, turns,
 @pytest.mark.parametrize("perspective", [False, True])
 @pytest.mark.parametrize("has_handwriting", [False, True])
 @pytest.mark.parametrize("prefer_handwriting", [False, True])
+@pytest.mark.parametrize("source_type", [None, "handwritten", "printed"])
 def test_uncertain_ink_follows_alignment_without_triggering_selection(
-    perspective, has_handwriting, prefer_handwriting
+    perspective, has_handwriting, prefer_handwriting, source_type
 ):
     with Image.new("RGB", (180, 80), "white") as source:
         draw = ImageDraw.Draw(source)
@@ -133,13 +226,22 @@ def test_uncertain_ink_follows_alignment_without_triggering_selection(
             matcher.alignments[reference] = (None, transform)
             area = RecognitionArea(number=1, page=1, x1=0, y1=0, x2=1, y2=1)
             template = AreaTemplate(source, area, reference=reference)
-            with matcher.crop(template, prefer_handwriting=prefer_handwriting) as crop:
+            with matcher.crop(
+                template, prefer_handwriting=prefer_handwriting, source_type=source_type
+            ) as crop:
                 with crop.resize(source.size) as normalized:
                     result = np.asarray(normalized)
             assert result[30:40, 120:140].max() < 10  # Uncertain value survives.
-            assert result[30:40, 70:80].max() < 10
+            handwriting_body = result[30:40, 70:80]
+            if source_type == "printed" and has_handwriting:
+                assert handwriting_body.min() > 245
+            else:
+                assert handwriting_body.max() < 10
             printed = result[30:40, 20:30]
-            if prefer_handwriting and has_handwriting:
+            if (
+                source_type != "printed" and (prefer_handwriting or source_type == "handwritten")
+                and has_handwriting
+            ):
                 assert printed.min() > 245
             else:
                 assert printed.max() < 10  # Uncertainty alone cannot hide print.
@@ -451,6 +553,56 @@ def test_batch_filters_all_area_types_and_saves_the_same_pixels(tmp_path, kind):
     )
     assert received[1][50:90, 30:245].min() < 100
     with Image.open(tmp_path / "areas" / "form_areas.png") as saved:
+        np.testing.assert_array_equal(np.asarray(saved), np.vstack(received))
+
+
+@pytest.mark.parametrize("kind", ["text", "number", "date"])
+def test_batch_source_type_selects_print_or_handwriting_for_each_area(tmp_path, kind):
+    page, polygons, base_areas = form()
+    path = tmp_path / "mixed.png"
+    with page:
+        page.save(path)
+    # Alternate sources on the same rectangle to catch filtering leaking from
+    # one selection to the next; every area still uses the same page alignment.
+    sources = ["handwritten", "printed", "handwritten"]
+    areas = [
+        base_areas[0].model_copy(update={"number": n, "kind": kind, "source_type": source})
+        for n, source in enumerate(sources, 1)
+    ]
+
+    class Detector:
+        def detect(self, image):
+            return polygons
+
+        def detect_regions(self, image):
+            return classify_text_regions(image, polygons)
+
+    received = []
+
+    class OCR:
+        def analyze(self, image, *, kind="text"):
+            pixels = np.asarray(image).copy()
+            received.append(pixels)
+            label = pixels[85:125, 25:220]
+            writing = pixels[85:125, 300:550]
+            if sources[len(received) - 1] == "printed":
+                assert label.min() < 100
+                assert np.count_nonzero(writing < 128) < 10
+            else:
+                assert label.min() == 255
+                assert np.count_nonzero(writing < 128) > 300
+            return LayoutResult({"text": "value", "number": "42", "date": "06.04.2026"}[kind], {})
+
+    result = recognize_batch(
+        str(path), [str(path)], areas, "*.png",
+        layout=OCR(), text_detector=Detector(), save_areas=True,
+    )
+    assert result.rows[0].error is None
+    assert [area.source_type for area in type(result).model_validate_json(
+        result.model_dump_json()
+    ).areas] == sources
+    np.testing.assert_array_equal(received[0], received[2])
+    with Image.open(tmp_path / "areas/mixed_areas.png") as saved:
         np.testing.assert_array_equal(np.asarray(saved), np.vstack(received))
 
 

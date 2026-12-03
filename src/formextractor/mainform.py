@@ -31,6 +31,7 @@ from .settings import load_language, load_settings, save_language, update_settin
 from .widgets import (
     ToolTip,
     arrow_icon,
+    bind_clipboard_shortcuts,
     circle_icon,
     exit_icon,
     import_icon,
@@ -252,6 +253,7 @@ class MainForm:
             row=0, column=1, sticky="w", padx=(0, 4)
         )
         self.mask_entry = ttk.Entry(mask_controls, textvariable=self.file_mask, width=12)
+        bind_clipboard_shortcuts(self.mask_entry)
         self.mask_entry.grid(row=0, column=2, sticky="w")
         self.exit_icon = exit_icon(root)
         self.exit_button = ttk.Button(source_header, image=self.exit_icon, command=self.close)
@@ -383,6 +385,7 @@ class MainForm:
             height=18,
         )
         self.ocr_language_box.grid(row=0, column=2, sticky="sew", pady=(0, 2))
+        bind_clipboard_shortcuts(self.ocr_language_box)
         self.ocr_language_box.bind("<<ComboboxSelected>>", self._schedule_preferences_save)
         self.save_areas_checkbox = ttk.Checkbutton(
             source_actions,
@@ -451,6 +454,7 @@ class MainForm:
         delimiter_frame.grid(row=0, column=3, sticky="w")
         ttk.Label(delimiter_frame, text=self.tr("delimiter")).pack(side="left", padx=(0, 4))
         self.delimiter_entry = ttk.Entry(delimiter_frame, textvariable=self.delimiter, width=3)
+        bind_clipboard_shortcuts(self.delimiter_entry)
         self.delimiter_entry.pack(side="left")
 
         def arrange_result_actions(event=None):
@@ -540,6 +544,7 @@ class MainForm:
             highlightthickness=0,
         )
         editor.grid(row=0, column=0, sticky="nsew")
+        bind_clipboard_shortcuts(editor)
         vertical = ttk.Scrollbar(frame, orient="vertical", command=editor.yview)
         vertical.grid(row=0, column=1, sticky="ns")
         editor.configure(yscrollcommand=vertical.set)

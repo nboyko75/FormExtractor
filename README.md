@@ -51,13 +51,19 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   on that page, even when areas overlap. Remaining areas are renumbered sequentially across all pages.
   Press Escape or click the active button again to return to dragging/panning.
   On narrow windows, page navigation wraps below the zoom controls.
-- **Areas**, below the recognition results, lists every area's serial number, name, and type.
+- **Areas**, below the recognition results, lists every area's serial number, name, type,
+  and **Source type** as the last column.
   Edited area names become column headers in the recognition text table and exported tables.
-  Double-click a Name or Type cell to edit it; names default to **Area N**, and types are
-  **Text**, **Number**, or **Date**. Serial numbers are read-only. Select a row and use
+  Double-click a Name, Type, or Source type cell to edit it; names default to **Area N**,
+  and types are **Text**, **Number**, or **Date**. Serial numbers are read-only. Select a row and use
   **↑ / ↓** to change recognition order; numbers stay sequential. Names, types, and order
-  are saved with the document's areas. Drag the divider above Areas to resize the panel;
+  are saved with the document's areas. Source type is a dropdown with **Handwritten text**
+  and **Printed text**. New areas and older templates without this setting default to
+  **Handwritten text**. Each area's source type is saved and applies independently to
+  Text, Number, and Date areas. Drag the divider above Areas to resize the panel;
   both divider positions are restored when the application reopens.
+- **Ctrl+C**, **Ctrl+X**, and **Ctrl+V** work in result editors and editable fields
+  on Windows with English and non-English keyboard layouts. Read-only fields remain protected.
 - **Number** areas restrict character decoding to digits, decimal points/commas,
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
   Select a single value per number/date area. These types use PP-OCRv5's text
@@ -66,10 +72,11 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   Text, Number, or Date area, long table/cell borders are removed from a copy of the
   matched crop. Its dimensions stay unchanged, and strokes crossing a rule are
   interpolated to avoid cutting off handwriting below the cell border.
-  Each matched area is checked for likely handwriting. When found, recognition
-  receives the handwriting and text whose style is uncertain. Printed labels
+  With **Handwritten text**, each matched area is checked for likely handwriting.
+  When found, recognition receives the handwriting and text whose style is uncertain. Printed labels
   remain available for locating the area but are omitted from its recognized value. Areas without
-  detected handwriting retain normal printed-text recognition. This separation
+  detected handwriting retain normal printed-text recognition. With **Printed text**,
+  detected handwriting is removed while printed and uncertain text are retained. This separation
   uses ink colour and character-shape regularity, not a trained handwriting
   classifier: faint writing, short values, unusual fonts, and overlapping black
   handwriting/print can remain ambiguous or be misclassified.
@@ -129,15 +136,15 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   Long intersecting table rules are retained even when text detection boxes overlap
   them. If page alignment
   cannot be verified, individual areas are matched using their own visual detail.
-  Matched crops are rotated back to the template's orientation, then handwriting
-  is selected separately within each area for recognition with the selected
+  Matched crops are rotated back to the template's orientation, then each area's
+  source type controls the text selection for recognition with the selected
   language. Results appear after each area, then processing
   continues through the remaining areas and files. Unmatched areas are reported as errors
   without stopping the batch. Text-only, small, or repetitive regions need enough
   surrounding form structure to establish page alignment. Recognition runs in a
   separate process, and the status bar displays the file currently being processed.
 - **Save areas**, on the right of the recognition-language row, saves the matched crops after
-  handwriting selection and border cleanup, as supplied to recognition, after each file finishes
+  source-type filtering and border cleanup, as supplied to recognition, after each file finishes
   recognition.
   The checkbox wraps below that row in narrow panes.
   One PNG is written in an automatically created `areas` subfolder, for example `areas/invoice_areas.png`

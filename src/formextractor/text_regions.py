@@ -78,6 +78,17 @@ def _style(ink):
     # scanned bold labels; regularity alone must not turn cursive into print.
     density = np.median(area / (width * height))
     cursive = width.max() > typical * 2 and (variation > 0.25 or density < 0.45)
+    # Regular handwritten digits can share a baseline and height just like
+    # print. Broad, sparse pen strokes still distinguish that population.
+    cursive |= (
+        density < 0.45 and np.median(width / height) > 0.9 and width.max() > typical * 1.5
+    )
+    # Bold scanned labels often have joined letters, leaving fewer components
+    # and a less regular silhouette than clean typeset text.
+    if density > 0.55 and len(components) >= 5 and alignment < 0.075 and variation < 0.2:
+        return "printed"
+    if density > 0.6 and len(components) >= 8 and alignment < 0.15 and variation < 0.35:
+        return "printed"
     # Scanned print has more than three exact character heights because of
     # broken edges and joined letters. A long, regularly aligned population is
     # stronger evidence than counting those noisy height levels alone.
@@ -218,6 +229,22 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
         coloured = np.isin(labels, valid) if valid else np.zeros_like(coloured)
         inverse = np.linalg.inv(transform)
 
+        def preserve_nearby(part, inverse=inverse):
+            # Detectors sometimes omit the first letter or final digits of a
+            # line. Keep neighbouring ink along that line as uncertain, without
+            # admitting unrelated labels/rules above and below it.
+            points = cv2.findNonZero(part)
+            if points is None:
+                return
+            x, y, w, h = cv2.boundingRect(points)
+            margin = max(1, round(h * 0.05))
+            region = np.float32([
+                [x - h * 2, y - margin], [x + w + h * 2, y - margin],
+                [x + w + h * 2, y + h + margin], [x - h * 2, y + h + margin],
+            ])
+            mapped = cv2.perspectiveTransform(region[None], inverse)[0]
+            cv2.fillPoly(uncertain, [np.rint(mapped).astype(np.int32)], 255)
+
         def exclude(part, inverse=inverse):
             points = cv2.findNonZero(part)
             if points is None:
@@ -243,6 +270,7 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
                     exclude(part)
                     if style == "handwriting":
                         selected |= part
+                        preserve_nearby(part)
                     else:
                         uncertain_ink |= part
             elif line_colour.sum() >= 12 and _style(neutral) == "printed":
@@ -272,6 +300,7 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
                     or line_colour.sum() >= max(12, np.count_nonzero(line) * 0.4)
                 ):
                     selected[line != 0] = 255
+                    preserve_nearby(line)
                 else:
                     uncertain_ink |= line
         for mask, target in (
@@ -285,6 +314,10 @@ def classify_text_regions(image: Image.Image, polygons) -> TextRegions:
                 mask, inverse, image.size, flags=cv2.INTER_NEAREST
             )
             target |= restored
+    # Clear resampling fringes without expanding into dark pen strokes that
+    # touch a printed heading. Apply once after combining all detections.
+    fringe = cv2.dilate(printed, np.ones((3, 3), np.uint8))
+    printed |= np.where(rgb.min(axis=2) >= 128, fringe, 0).astype(np.uint8)
     # A handwriting box can overlap the bottom of a printed heading. The
     # heading's classified ink must not re-enter through that second box.
     handwriting[printed != 0] = 0

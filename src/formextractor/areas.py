@@ -19,7 +19,7 @@ from .errors import ExtractionError
 from .field_images import remove_area_borders
 from .output import validate_output_path
 from .paddle import PaddleLayout, PaddleTextDetector
-from .recognition_types import AreaKind
+from .recognition_types import AreaKind, AreaSourceType
 from .schema import StrictModel
 
 
@@ -28,6 +28,7 @@ class RecognitionArea(StrictModel):
     name: str | None = None
     page: int = Field(ge=1)
     kind: AreaKind = "text"
+    source_type: AreaSourceType = "handwritten"
     x1: float = Field(ge=0, le=1, allow_inf_nan=False)
     y1: float = Field(ge=0, le=1, allow_inf_nan=False)
     x2: float = Field(ge=0, le=1, allow_inf_nan=False)
@@ -218,7 +219,9 @@ def recognize_batch(
                             if template is None:
                                 raise ExtractionError(f"Missing template page: {area.page}")
                             with (
-                                matcher.crop(template, prefer_handwriting=True) as matched_crop,
+                                matcher.crop(
+                                    template, source_type=area.source_type
+                                ) as matched_crop,
                                 remove_area_borders(matched_crop) as crop,
                             ):
                                 if save_areas:
