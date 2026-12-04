@@ -60,7 +60,9 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   are saved with the document's areas. Source type is a dropdown with **Handwritten text**
   and **Printed text**. New areas and older templates without this setting default to
   **Handwritten text**. Each area's source type is saved and applies independently to
-  Text, Number, and Date areas. Drag the divider above Areas to resize the panel;
+  Text, Number, and Date areas. Handwritten selections remove identified printed
+  labels even when a short value has too few characters to classify its style;
+  uncertain value strokes are retained. Drag the divider above Areas to resize the panel;
   both divider positions are restored when the application reopens.
 - **Ctrl+C**, **Ctrl+X**, and **Ctrl+V** work in result editors and editable fields
   on Windows with English and non-English keyboard layouts. Read-only fields remain protected.

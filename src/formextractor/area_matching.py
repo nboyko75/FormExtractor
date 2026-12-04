@@ -148,13 +148,16 @@ class PageMatcher:
                 # classified handwriting. Matching always uses the full form.
                 rgb[pixels[:, :, 3] >= 192] = 255
             elif (source_type == "handwritten" or prefer_handwriting) and pixels.shape[2] == 4:
-                # Uncertain text must survive selection, but cannot trigger it.
-                # A misclassified label or stray pen stroke would otherwise
-                # erase a whole value whose style could not be established.
+                # An explicit source type supplies the evidence that short
+                # values (often only two or three characters) cannot provide.
+                # Automatic preference still requires classified handwriting.
+                # Retain uncertain strokes in either case, and leave wholly
+                # undetected fields intact rather than erasing their values.
                 selected = pixels[:, :, 3] >= 32
                 handwriting = pixels[:, :, 3] >= 192
                 ink = np.min(rgb, axis=2) < 210
-                if np.count_nonzero(handwriting & ink) >= 3:
+                evidence = selected if source_type == "handwritten" else handwriting
+                if np.count_nonzero(evidence & ink) >= 3:
                     rgb[~selected] = 255
             return Image.fromarray(rgb)
 

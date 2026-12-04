@@ -21,11 +21,11 @@ NUMBER_BOXES = [
 ]
 
 
-def reported_numbers():
-    with Image.open(DATA / "text_fields/r0001_00_numbers.png") as source:
+def reported_numbers(name="r0001"):
+    with Image.open(DATA / f"text_fields/{name}_00_numbers.png") as source:
         image = source.convert("RGB")
     polygons = np.array(json.loads(
-        (DATA / "text_fields/r0001_00_numbers-polygons.json").read_text(encoding="utf-8")
+        (DATA / f"text_fields/{name}_00_numbers-polygons.json").read_text(encoding="utf-8")
     ), dtype=np.float32)
     return image, polygons
 
@@ -66,6 +66,7 @@ def test_reported_six_number_crops_are_saved_as_sent_to_recognition(tmp_path):
     path = tmp_path / "numbers.png"
     with source:
         source.save(path)
+        original = np.asarray(source).copy()
         width, height = source.size
     areas = [
         RecognitionArea(
@@ -104,7 +105,73 @@ def test_reported_six_number_crops_are_saved_as_sent_to_recognition(tmp_path):
             _, top, _, _ = areas[index].pixel_box(width, height)
             body_top, body_bottom = (80, 98) if index < 3 else (142, 165)
             assert np.count_nonzero(crop[body_top - top:body_bottom - top, :, 0] < 128) > 200
+            heading_top, heading_bottom = (50, 63) if index < 3 else (112, 125)
+            left, _, right, _ = areas[index].pixel_box(width, height)
+            heading_right = min(right - 8, 295 if index < 3 else 340)
+            label = original[heading_top:heading_bottom, left + 17:heading_right, 0] < 128
+            kept = crop[heading_top - top:heading_bottom - top, 17:heading_right - left, 0] < 128
+            assert label.sum() > 100
+            assert np.count_nonzero(label & kept) / label.sum() < .03
             y += crop.shape[0]
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_explicit_handwriting_removes_label_from_short_uncertain_ssn(turns, reverse):
+    source, polygons = reported_numbers()
+    with source:
+        # A detector may split the number at a cell divider. A51 alone has too
+        # few characters to establish handwriting style; the user's source type
+        # still requires removing the independently classified printed heading.
+        polygons[5] = polygon((50, 65, 157, 104))
+        width, height = source.size
+        area = RecognitionArea(
+            number=4, page=1, kind="text", source_type="handwritten",
+            x1=50 / width, y1=26 / height, x2=158 / width, y2=115 / height,
+        )
+        for _ in range(turns):
+            polygons = np.stack((polygons[:, :, 1], width - 1 - polygons[:, :, 0]), axis=2)
+            width, height = height, width
+        with source.rotate(90 * turns, expand=True) as rotated:
+            regions = classify_text_regions(rotated, polygons[::-1] if reverse else polygons)
+            matcher = PageMatcher(rotated, text_regions=regions)
+            reference = PageTemplate(source)
+            matcher.alignments[reference] = ((4 - turns) % 4, None)
+            template = AreaTemplate(source, area, reference=reference)
+            with matcher.crop(template, source_type=area.source_type) as selected:
+                pixels = np.asarray(selected)
+        original = np.asarray(source)[26:115, 50:158]
+        # Ignore the cell's left rule and right dotted divider when measuring
+        # handwriting; neither belongs in the short value's classification.
+        body = original[54:72, 8:-8, 0] < 128
+        assert body.sum() > 200
+        assert np.count_nonzero(body & (pixels[54:72, 8:-8, 0] < 128)) / body.sum() > .98
+        label = original[24:37, 17:, 0] < 128
+        assert label.sum() > 200
+        assert np.count_nonzero(label & (pixels[24:37, 17:, 0] < 128)) / label.sum() < .03
+
+
+@pytest.mark.parametrize("turns", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_joined_bold_ssn_heading_is_removed_without_erasing_digits(turns, reverse):
+    source, polygons = reported_numbers("r0000")
+    with source:
+        original = np.asarray(source)
+        width, height = source.size
+        for _ in range(turns):
+            polygons = np.stack((polygons[:, :, 1], width - 1 - polygons[:, :, 0]), axis=2)
+            width, height = height, width
+        with source.rotate(90 * turns, expand=True) as rotated:
+            regions = classify_text_regions(rotated, polygons[::-1] if reverse else polygons)
+        mask = np.rot90(regions.crop_mask(), -turns)
+        # The heading visible in the screenshot's first result row has only
+        # six joined components, despite containing several printed words.
+        label = original[56:70, 55:290, 0] < 128
+        assert label.sum() > 1000
+        assert np.count_nonzero(label & (mask[56:70, 55:290] >= 32)) / label.sum() < .03
+        body = original[82:102, 65:320, 0] < 128
+        assert body.sum() > 1000
+        assert np.count_nonzero(body & (mask[82:102, 65:320] >= 32)) / body.sum() > .98
 
 
 def reported_header():
@@ -193,7 +260,7 @@ def test_uncertain_spouse_number_survives_handwriting_selection(tmp_path, turns,
 @pytest.mark.parametrize("has_handwriting", [False, True])
 @pytest.mark.parametrize("prefer_handwriting", [False, True])
 @pytest.mark.parametrize("source_type", [None, "handwritten", "printed"])
-def test_uncertain_ink_follows_alignment_without_triggering_selection(
+def test_uncertain_ink_follows_alignment_and_explicit_source_type(
     perspective, has_handwriting, prefer_handwriting, source_type
 ):
     with Image.new("RGB", (180, 80), "white") as source:
@@ -240,11 +307,11 @@ def test_uncertain_ink_follows_alignment_without_triggering_selection(
             printed = result[30:40, 20:30]
             if (
                 source_type != "printed" and (prefer_handwriting or source_type == "handwritten")
-                and has_handwriting
+                and (has_handwriting or source_type == "handwritten")
             ):
                 assert printed.min() > 245
             else:
-                assert printed.max() < 10  # Uncertainty alone cannot hide print.
+                assert printed.max() < 10  # Automatic preference needs style evidence.
 
 
 @pytest.mark.parametrize("turns", [0, 1, 2, 3])

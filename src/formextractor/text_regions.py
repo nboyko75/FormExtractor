@@ -87,6 +87,10 @@ def _style(ink):
     # and a less regular silhouette than clean typeset text.
     if density > 0.55 and len(components) >= 5 and alignment < 0.075 and variation < 0.2:
         return "printed"
+    # Bold labels can join into only six character groups. Their uniform
+    # heights and dense ink remain print evidence despite a noisy baseline.
+    if density > 0.6 and len(components) >= 6 and alignment < 0.15 and variation < 0.2:
+        return "printed"
     if density > 0.6 and len(components) >= 8 and alignment < 0.15 and variation < 0.35:
         return "printed"
     # Scanned print has more than three exact character heights because of

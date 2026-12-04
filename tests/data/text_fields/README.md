@@ -36,3 +36,15 @@ areas 4–9 reproduce erased `A51`, `88`, and `7626`, the retained spouse headin
 and the small `22` field. Tests check handwriting retention, printed heading
 removal, strokes beyond the detector's truncated boxes, all four rotations,
 both detection orders, and parity between saved crops and recognition inputs.
+
+The `r0001` regression also checks a detector box split at the first number-cell
+divider: `A51` has too few characters for a positive handwriting classification,
+but an explicitly handwritten selection must still remove the printed heading.
+The saved crops are checked for heading removal as well as stroke retention.
+
+`r0000_00_numbers.png` uses the same rendering and crop coordinates as `r0001`.
+Its companion JSON contains the intersecting Paddle detector polygons. The
+bold `Your social security number` label joins into only six components and was
+left uncertain, leaking into the screenshot's first result row. Tests check
+label removal and retention of the handwritten digits in every orientation and
+both detection orders.
