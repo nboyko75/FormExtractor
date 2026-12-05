@@ -91,7 +91,21 @@ def _style(ink):
     # heights and dense ink remain print evidence despite a noisy baseline.
     if density > 0.6 and len(components) >= 6 and alignment < 0.15 and variation < 0.2:
         return "printed"
-    if density > 0.6 and len(components) >= 8 and alignment < 0.15 and variation < 0.35:
+    # At small scan sizes, rounding and joined letters can shift a bold
+    # heading's fitted edge by up to two pixels. Keep the density/population
+    # requirements so this tolerance does not classify sparse pen strokes.
+    if (
+        density > 0.6 and len(components) >= 8
+        and alignment < max(0.15, 2 / typical) and variation < 0.35
+    ):
+        return "printed"
+    # Partially detected bold headings can join into a few uneven groups.
+    # Dense ink and a regular baseline still identify print; sparse cursive
+    # must remain eligible as handwriting.
+    if (
+        density > 0.55 and len(components) >= 7 and alignment < 0.12
+        and variation < 0.26 and not cursive
+    ):
         return "printed"
     # Scanned print has more than three exact character heights because of
     # broken edges and joined letters. A long, regularly aligned population is

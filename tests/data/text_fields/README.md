@@ -48,3 +48,22 @@ bold `Your social security number` label joins into only six components and was
 left uncertain, leaking into the screenshot's first result row. Tests check
 label removal and retention of the handwritten digits in every orientation and
 both detection orders.
+
+`r0005_00_numbers.png` is the number block from the locally supplied
+`Forms2/r0005/r0005_00.png`, rendered at the normal four-million-pixel limit
+and cropped at `(1280, 175, 1690, 415)`. Its companion JSON stores the actual
+Paddle detector polygons translated to crop coordinates. The partial bold
+heading joins into seven uneven components and was classified as handwriting.
+Tests verify that area 4 excludes this heading while retaining its short value,
+in all four rotations and both detection orders. They also check printed-source
+label retention and parity between the saved area and the crop sent to OCR.
+
+`r0003_00_numbers.png` is the number block from the locally supplied
+`Forms2/r0003/r0003_00.png`, rendered at the normal four-million-pixel limit
+and cropped at `(1280, 175, 1690, 415)`. Its companion JSON contains the actual
+Paddle detector polygons translated to crop coordinates. The bold spouse-number
+heading has uneven joined characters whose fitted edge differs by nearly two
+pixels, causing it to be classified as handwriting. Tests check heading removal
+and handwritten body retention in areas 4–9, in all four rotations and both
+detection orders. Printed-source areas retain the headings, and saved area
+images contain exactly the filtered pixels passed to recognition.
