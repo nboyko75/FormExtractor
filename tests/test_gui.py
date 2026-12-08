@@ -77,6 +77,31 @@ class FakeJob:
         self.closed = True
 
 
+def test_portable_areas_load_on_another_computer(form, image_path, tmp_path):
+    from formextractor.areas import area_definition_path
+
+    form.load_document(image_path)
+    form.area_editor.areas = [RecognitionArea(
+        number=1, page=1, x1=0.1, y1=0.2, x2=0.8, y2=0.9,
+        name="Portable field", kind="number", source_type="all",
+    )]
+    form._areas_changed()
+    expected = [area.model_dump() for area in form.area_editor.areas]
+    destination = tmp_path / "another_computer"
+    destination.mkdir()
+    copied = destination / image_path.name
+    copied.write_bytes(image_path.read_bytes())
+    area_definition_path(copied).write_bytes(area_definition_path(image_path).read_bytes())
+    form.preferences_path = destination / "settings.json"
+    form.load_document(copied)
+    assert [area.model_dump() for area in form.area_editor.areas] == expected
+    form.area_editor.areas = []
+    form._areas_changed()
+    form.load_document(copied)
+    assert form.area_editor.areas == []
+    assert not form.test_errors
+
+
 def recognize_result(form, image_path, result):
     form.load_document(image_path)
     add_test_area(form)
@@ -1006,7 +1031,7 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     panel.begin_edit(str(id(first)), "source_type")
     combo = panel.cell_editor
     assert str(combo.cget("state")) == "readonly"
-    assert combo.cget("values") == ("Handwritten text", "Printed text")
+    assert combo.cget("values") == ("Handwritten text", "Printed text", "All types")
     combo.tk.call("ttk::combobox::Post", str(combo))
     form.root.update()
     assert panel.cell_editor is combo
@@ -1033,7 +1058,10 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     ]
 
 
-def test_source_type_edit_cancels_and_commits_to_recognition_job(form, image_path):
+@pytest.mark.parametrize("source_index, source_type", [(1, "printed"), (2, "all")])
+def test_source_type_edit_cancels_and_commits_to_recognition_job(
+    form, image_path, source_index, source_type
+):
     form.root.deiconify()
     form.root.update()
     form.load_document(image_path)
@@ -1047,10 +1075,10 @@ def test_source_type_edit_cancels_and_commits_to_recognition_job(form, image_pat
     panel._end_edit(commit=False)
     assert area.source_type == "handwritten"
     panel.begin_edit(row, "source_type")
-    panel.cell_editor.current(1)
+    panel.cell_editor.current(source_index)
     form.job_factory = FakeJob
     form.recognize()
-    assert form.job.options["areas"][0]["source_type"] == "printed"
+    assert form.job.options["areas"][0]["source_type"] == source_type
     panel.begin_edit(row, "source_type")
     assert panel.cell_editor is None
     form.stop_recognition()

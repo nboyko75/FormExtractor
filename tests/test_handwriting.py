@@ -259,7 +259,7 @@ def test_uncertain_spouse_number_survives_handwriting_selection(tmp_path, turns,
 @pytest.mark.parametrize("perspective", [False, True])
 @pytest.mark.parametrize("has_handwriting", [False, True])
 @pytest.mark.parametrize("prefer_handwriting", [False, True])
-@pytest.mark.parametrize("source_type", [None, "handwritten", "printed"])
+@pytest.mark.parametrize("source_type", [None, "handwritten", "printed", "all"])
 def test_uncertain_ink_follows_alignment_and_explicit_source_type(
     perspective, has_handwriting, prefer_handwriting, source_type
 ):
@@ -306,7 +306,8 @@ def test_uncertain_ink_follows_alignment_and_explicit_source_type(
                 assert handwriting_body.max() < 10
             printed = result[30:40, 20:30]
             if (
-                source_type != "printed" and (prefer_handwriting or source_type == "handwritten")
+                source_type not in ("printed", "all")
+                and (prefer_handwriting or source_type == "handwritten")
                 and (has_handwriting or source_type == "handwritten")
             ):
                 assert printed.min() > 245
@@ -631,7 +632,7 @@ def test_batch_source_type_selects_print_or_handwriting_for_each_area(tmp_path, 
         page.save(path)
     # Alternate sources on the same rectangle to catch filtering leaking from
     # one selection to the next; every area still uses the same page alignment.
-    sources = ["handwritten", "printed", "handwritten"]
+    sources = ["handwritten", "printed", "handwritten", "all"]
     areas = [
         base_areas[0].model_copy(update={"number": n, "kind": kind, "source_type": source})
         for n, source in enumerate(sources, 1)
@@ -655,6 +656,9 @@ def test_batch_source_type_selects_print_or_handwriting_for_each_area(tmp_path, 
             if sources[len(received) - 1] == "printed":
                 assert label.min() < 100
                 assert np.count_nonzero(writing < 128) < 10
+            elif sources[len(received) - 1] == "all":
+                assert label.min() < 100
+                assert np.count_nonzero(writing < 128) > 300
             else:
                 assert label.min() == 255
                 assert np.count_nonzero(writing < 128) > 300

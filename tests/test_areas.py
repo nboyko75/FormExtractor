@@ -7,10 +7,13 @@ from PIL import Image, ImageDraw
 from formextractor.areas import (
     BatchResult,
     RecognitionArea,
+    area_definition_path,
     batch_text,
+    load_area_definitions,
     matching_files,
     read_areas,
     recognize_batch,
+    save_area_definitions,
 )
 from formextractor.errors import ExtractionError
 from formextractor.localization import Translator
@@ -20,6 +23,45 @@ from formextractor.settings import load_settings, save_language, update_settings
 
 def area(number=1, page=1, x1=0.0, x2=0.5):
     return RecognitionArea(number=number, page=page, x1=x1, y1=0.0, x2=x2, y2=1.0)
+
+
+def test_portable_area_definitions_round_trip_and_clear(tmp_path):
+    source = tmp_path / "form.scan.pdf"
+    assert area_definition_path(source).name == "form.scan_areas.txt"
+    assert load_area_definitions(source) is None
+    areas = [area(), area(2, page=3)]
+    areas[1].name = "Адреса"
+    areas[1].kind = "date"
+    areas[1].source_type = "all"
+    save_area_definitions(source, areas)
+    assert load_area_definitions(source) == areas
+    assert "Адреса" in area_definition_path(source).read_text(encoding="utf-8")
+    save_area_definitions(source, [])
+    assert load_area_definitions(source) == []
+
+
+@pytest.mark.parametrize("contents", ['broken', '{}', '{"version":1,"areas":[{}]}'])
+def test_invalid_portable_definitions_are_reported(tmp_path, contents):
+    source = tmp_path / "scan.png"
+    path = area_definition_path(source)
+    path.write_text(contents, encoding="utf-8")
+    with pytest.raises(ExtractionError, match="Invalid area definition file"):
+        load_area_definitions(source)
+    assert path.read_text(encoding="utf-8") == contents
+
+
+def test_failed_portable_save_preserves_previous_definitions(tmp_path, monkeypatch):
+    source = tmp_path / "scan.png"
+    save_area_definitions(source, [area()])
+
+    def fail(*args):
+        raise PermissionError("read only")
+
+    monkeypatch.setattr("formextractor.areas.os.replace", fail)
+    with pytest.raises(PermissionError):
+        save_area_definitions(source, [])
+    assert load_area_definitions(source) == [area()]
+    assert list(tmp_path.iterdir()) == [area_definition_path(source)]
 
 
 class ColorOCR:
@@ -331,6 +373,7 @@ def test_area_validation_and_preferences_preserve_unrelated_settings(tmp_path):
     legacy = {key: value for key, value in valid.items() if key != "source_type"}
     assert read_areas([legacy])[0].source_type == "handwritten"
     assert read_areas([{**valid, "source_type": "printed"}])[0].source_type == "printed"
+    assert read_areas([{**valid, "source_type": "all"}])[0].source_type == "all"
     assert read_areas([{**valid, "source_type": "unknown"}]) == []
     with pytest.raises(ValueError):
         area(x1=0.8, x2=0.2)

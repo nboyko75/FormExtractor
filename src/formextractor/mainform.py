@@ -13,7 +13,16 @@ import pymupdf
 from PIL import Image, ImageTk
 
 from .area_editor import AreaEditor
-from .areas import BatchResult, BatchRow, batch_text, matching_files, read_areas, source_key
+from .areas import (
+    BatchResult,
+    BatchRow,
+    batch_text,
+    load_area_definitions,
+    matching_files,
+    read_areas,
+    save_area_definitions,
+    source_key,
+)
 from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
@@ -638,6 +647,7 @@ class MainForm:
             return
         self.areas_panel.finish_edit()
         try:
+            portable_areas = load_area_definitions(source)
             preview, count = load_preview(source)
             if type(page_number) is not int or not 1 <= page_number <= count:
                 page_number = 1
@@ -653,7 +663,8 @@ class MainForm:
         files = load_settings(self.preferences_path).get("files", {})
         template = files.get(source_key(source), {}) if isinstance(files, dict) else {}
         self.area_editor.areas = (
-            read_areas(template.get("areas")) if isinstance(template, dict) else []
+            portable_areas if portable_areas is not None
+            else read_areas(template.get("areas")) if isinstance(template, dict) else []
         )
         self.area_editor.renumber()
         self.areas_panel.refresh()
@@ -1171,6 +1182,8 @@ class MainForm:
             changes["files"] = files
         try:
             update_settings(changes, self.preferences_path)
+            if self.source is not None:
+                save_area_definitions(self.source, self.area_editor.areas)
         except (OSError, ValueError) as exc:
             messagebox.showerror(self.tr("settings_error"), self.tr.error(exc), parent=self.root)
             return False

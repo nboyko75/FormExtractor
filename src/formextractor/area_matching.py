@@ -135,6 +135,47 @@ class PageMatcher:
         self.ruled_page = None
         self.alignments = {}
 
+    def orient_to(self, reference: PageTemplate) -> Image.Image:
+        """Match the template's quarter-turn orientation before text detection."""
+        # Orientation needs less exact agreement than crop registration: field
+        # values can differ while the overall page layout remains recognizable.
+        h, w = reference.gray.shape
+        factor = min(1.0, 500 / max(h, w))
+        size = (max(1, round(w * factor)), max(1, round(h * factor)))
+        source = cv2.resize(reference.gray, size, interpolation=cv2.INTER_AREA)
+        scores = []
+        if source.std() >= 3:
+            for turns in range(4):
+                gray = np.rot90(self.gray, turns)
+                if abs((gray.shape[1] / gray.shape[0]) / (w / h) - 1) > 0.1:
+                    continue
+                target = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+                score = float(cv2.matchTemplate(target, source, cv2.TM_CCOEFF_NORMED)[0, 0])
+                scores.append((score, turns))
+        scores.sort(reverse=True)
+        if scores and scores[0][0] >= 0.88:
+            if len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.08:
+                return Image.fromarray(np.rot90(self.rgb, scores[0][1]).copy())
+        alignment = self._page_alignment(reference)
+        if alignment is None:
+            alignment = self._cropped_form_alignment(reference)
+        turns = 0
+        if alignment is not None:
+            turns, transform = alignment
+            if turns is None:
+                # Alignment maps template coordinates into the input page.
+                # Measure its horizontal direction at the page centre, also
+                # supporting perspective transforms from photographed forms.
+                h, w = reference.gray.shape
+                points = np.float32([[[w / 2, h / 2], [w / 2 + 1, h / 2]]])
+                mapped = (
+                    cv2.perspectiveTransform(points, transform)
+                    if transform.shape == (3, 3) else cv2.transform(points, transform)
+                )[0]
+                dx, dy = mapped[1] - mapped[0]
+                turns = int(np.rint(np.arctan2(dy, dx) / (np.pi / 2))) % 4
+        return Image.fromarray(np.rot90(self.rgb, turns).copy())
+
     def crop(
         self, template: AreaTemplate, *, prefer_handwriting=False,
         source_type: AreaSourceType | None = None,
@@ -147,7 +188,9 @@ class PageMatcher:
                 # Retain print and uncertain text, removing only positively
                 # classified handwriting. Matching always uses the full form.
                 rgb[pixels[:, :, 3] >= 192] = 255
-            elif (source_type == "handwritten" or prefer_handwriting) and pixels.shape[2] == 4:
+            elif (
+                source_type == "handwritten" or (source_type is None and prefer_handwriting)
+            ) and pixels.shape[2] == 4:
                 # An explicit source type supplies the evidence that short
                 # values (often only two or three characters) cannot provide.
                 # Automatic preference still requires classified handwriting.

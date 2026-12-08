@@ -1,6 +1,7 @@
 """Numbered, page-specific recognition templates and tabular batch results."""
 
 import fnmatch
+import json
 import math
 import os
 import tempfile
@@ -91,6 +92,50 @@ def read_areas(value) -> list[RecognitionArea]:
     return sorted(result.values(), key=lambda area: area.number)
 
 
+def area_definition_path(source: Path) -> Path:
+    return source.with_name(source.stem + "_areas.txt")
+
+
+def load_area_definitions(source: Path) -> list[RecognitionArea] | None:
+    """Load portable definitions strictly; None means no sidecar exists."""
+    path = area_definition_path(source)
+    try:
+        contents = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None
+    try:
+        value = json.loads(contents)
+        if not isinstance(value, dict) or value.get("version") != 1:
+            raise ValueError("Unsupported area definition format")
+        items = value.get("areas")
+        if not isinstance(items, list):
+            raise ValueError("Expected an areas list")
+        areas = [RecognitionArea.model_validate(item) for item in items]
+        if len({area.number for area in areas}) != len(areas):
+            raise ValueError("Duplicate area numbers")
+        return sorted(areas, key=lambda area: area.number)
+    except ValueError as exc:
+        raise ExtractionError(f"Invalid area definition file: {path}: {exc}") from exc
+
+
+def save_area_definitions(source: Path, areas: list[RecognitionArea]) -> None:
+    """Atomically save all pages' areas beside the source, without machine paths."""
+    destination = area_definition_path(source)
+    value = {"version": 1, "areas": [area.model_dump() for area in areas]}
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent, delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        os.replace(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def matching_files(
     source: Path, mask: str, *, folder: Path | None = None, include_subfolders: bool = False
 ) -> list[Path]:
@@ -172,10 +217,13 @@ def recognize_batch(
     detect_regions = getattr(text_detector, "detect_regions", text_detector.detect)
     required_pages = {area.page for area in ordered}
     templates = {}
+    orientation_references = {}
     template_errors = {}
     try:
         with closing(iter_pages(Path(source))) as pages:
             for page in pages:
+                if page.number in required_pages:
+                    orientation_references[page.number] = PageTemplate(page.image)
                 text_regions = (
                     detect_regions(page.image) if page.number in required_pages else ()
                 )
@@ -208,7 +256,12 @@ def recognize_batch(
                     seen.add(page.number)
                     if page.number not in required_pages:
                         continue
-                    matcher = PageMatcher(page.image, text_regions=detect_regions(page.image))
+                    orientation_reference = orientation_references.get(page.number)
+                    with (
+                        PageMatcher(page.image).orient_to(orientation_reference)
+                        if orientation_reference is not None else page.image.copy()
+                    ) as oriented:
+                        matcher = PageMatcher(oriented, text_regions=detect_regions(oriented))
                     for index, area in enumerate(ordered):
                         if area.page != page.number:
                             continue

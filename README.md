@@ -191,8 +191,15 @@ on other systems. The interface language does not change the OCR recognition lan
 Window size, position, maximized state, pane divider, OCR language, file mask, and
 zoom percentage are restored on startup. Splitter, mask, language-selection, and
 zoom changes are saved automatically after a short delay, as well as on exit.
-Area coordinates are saved immediately after changes and again before closing, under
-the source file's absolute path. On startup, the last document and page reopen with their
+Area definitions are saved immediately after changes and again before closing in a
+UTF-8 JSON text file beside the source: `invoice.pdf` uses `invoice_areas.txt`.
+Copy the source document and its `_areas.txt` file together to another computer;
+opening the document automatically restores all areas, including page numbers,
+names, field types, and text source types. The portable file takes precedence over
+local preferences, including when its area list is empty. Older definitions stored
+under the source file's absolute path in preferences remain available when no portable
+file exists. Invalid portable files are reported rather than silently ignored.
+On startup, the last document and page reopen with their
 saved areas; importing another document restores that document's own areas. If the last
 document is unavailable, the form opens empty and keeps its saved areas. Coordinates are stored
 relative to page dimensions, so they survive zoom changes and scale across matching files.

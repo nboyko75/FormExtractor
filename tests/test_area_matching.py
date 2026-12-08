@@ -30,6 +30,50 @@ def template_page():
     return page, area
 
 
+@pytest.mark.parametrize("turns", range(4))
+@pytest.mark.parametrize("template_turns", [0, 1])
+def test_batch_orients_page_before_detection(tmp_path, turns, template_turns):
+    page, _ = template_page()
+    with page, page.rotate(90 * template_turns, expand=True) as source:
+        source_path = tmp_path / "template.png"
+        target_path = tmp_path / "target.png"
+        source.save(source_path)
+        with source.copy() as target:
+            # A changed field must not prevent whole-page orientation matching.
+            ImageDraw.Draw(target).rectangle((70, 75, 85, 85), fill="blue")
+            expected = np.asarray(target).copy()
+            with target.rotate(90 * turns, expand=True) as rotated:
+                rotated.save(target_path)
+        original_bytes = target_path.read_bytes()
+        detected = []
+
+        class Detector:
+            def detect(self, image):
+                detected.append(np.asarray(image).copy())
+                return []
+
+        class OCR:
+            def analyze(self, image):
+                return LayoutResult(markdown="recognized", data={})
+
+        area = RecognitionArea(number=1, page=1, x1=0, y1=0, x2=1, y2=1)
+        result = recognize_batch(
+            str(source_path), [str(target_path)], [area], "*.png",
+            layout=OCR(), text_detector=Detector(),
+        )
+        assert result.rows[0].error is None
+        assert result.rows[0].values == ["recognized"]
+        assert len(detected) == 2
+        np.testing.assert_array_equal(detected[1], expected)
+        assert target_path.read_bytes() == original_bytes
+
+
+def test_orientation_keeps_blank_page_unchanged():
+    with Image.new("RGB", (100, 80), "white") as page:
+        with PageMatcher(page).orient_to(PageTemplate(page)) as oriented:
+            np.testing.assert_array_equal(np.asarray(oriented), np.asarray(page))
+
+
 @pytest.mark.parametrize(
     "angle,scale", [(0, 1), (90, 1), (180, 1), (270, 1), (17, 1.25), (-32, 0.8), (127, 1.1)]
 )
