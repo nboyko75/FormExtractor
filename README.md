@@ -159,10 +159,14 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 - **Stop**, immediately before Save, terminates the recognition worker without waiting
   for the current page to finish. Results already displayed remain available for saving;
   unfinished areas remain empty. Recognition can be started again immediately.
-- The right pane opens with **Text** first, followed by **JSON**. Results are a table
-  with one row per file and one column per area, ordered by area number. Both are editable;
-  edits to each format are independent, and Save defaults to the selected tab's format.
-- **Save...** provides `.txt` and `.json` filters and saves the corresponding editor. JSON is validated before saving.
+- The right pane shows a scrollable results table styled like the areas panel,
+  with one row per file and one column per area, ordered by area number. Errors appear
+  in a separate column. Results update during recognition; after completion or Stop,
+  double-click a value to correct it. Enter commits the edit and Escape cancels it.
+  Select rows and press Ctrl+C to copy them with their headers as tab-separated text.
+- **Save...** offers `.txt`, `.json`, and `.xlsx` exports, defaulting to `.txt`.
+  All formats include the same corrected table values. Text exports use the selected
+  delimiter; JSON and Excel preserve the original value types and leading zeros.
 - **Exit** closes the window and stops its recognition worker.
 
 The menu provides **File → Import, Recognize, Save, Settings, Exit** and **Help → App manual (F1), About**.
@@ -192,8 +196,8 @@ Window size, position, maximized state, pane divider, OCR language, file mask, a
 zoom percentage are restored on startup. Splitter, mask, language-selection, and
 zoom changes are saved automatically after a short delay, as well as on exit.
 Area definitions are saved immediately after changes and again before closing in a
-UTF-8 JSON text file beside the source: `invoice.pdf` uses `invoice_areas.txt`.
-Copy the source document and its `_areas.txt` file together to another computer;
+UTF-8 JSON text file beside the source: `invoice.pdf` uses `invoice_areas.json`.
+Copy the source document and its `_areas.json` file together to another computer;
 opening the document automatically restores all areas, including page numbers,
 names, field types, and text source types. The portable file takes precedence over
 local preferences, including when its area list is empty. Older definitions stored
@@ -289,8 +293,8 @@ Desktop batch JSON contains `source` (the template file), `mode: "areas"`, `mode
 `columns` (ascending area numbers), and `rows`. Each row contains `file`, an ordered
 `values` array, and an optional `error`. Unreadable files, failed crops, and missing
 template pages are reported per file without discarding other files' results; values
-that could not be recognized are `null`. The Text tab shows an aligned table, escaping
-line breaks inside cells as `\n`. Recognized values omit HTML tags, retaining their
+that could not be recognized are `null`. The results table displays empty cells for these
+missing values. Recognized values omit HTML tags, retaining their
 text content; table cells are separated by tabs. JSON retains multiline values. Files should
 share the template's layout; no automatic alignment between different form layouts is performed.
 If layout detection exports a text area as an image placeholder, an otherwise empty

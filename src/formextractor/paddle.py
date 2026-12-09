@@ -174,6 +174,34 @@ class PaddleLayout:
         original_image: Image.Image | None = None,
     ) -> LayoutResult:
         """Recover selected text fields missed by layout detection or assembly."""
+        if kind == "number":
+            from .field_images import field_image_variants
+
+            # A narrow handwritten value in a wide cell is heavily compressed
+            # by the line recognizer. Read tightly bounded, padded ink instead;
+            # require agreement across grayscale and binary preprocessing.
+            readings = []
+            for name, pixels in field_image_variants(image):
+                with Image.fromarray(pixels[:, :, ::-1]) as prepared:
+                    try:
+                        reading = self.analyze(prepared, kind=kind)
+                    except ExtractionError:
+                        break
+                score = reading.data.get("rec_score")
+                if (
+                    not reading.area_value(kind=kind)
+                    or not isinstance(score, (int, float)) or score < 0.8
+                ):
+                    break
+                readings.append((name, reading))
+            if len(readings) == 2 and readings[0][1].markdown == readings[1][1].markdown:
+                result = readings[0][1]
+                return LayoutResult(result.markdown, {
+                    **result.data,
+                    "number_readings": [
+                        {"preprocessing": name, **reading.data} for name, reading in readings
+                    ],
+                })
         try:
             result = (
                 self._analyze_value(image, kind, fallback_image=original_image)

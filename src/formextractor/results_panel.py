@@ -1,0 +1,149 @@
+"""Scrollable recognition results with edits shared by every export format."""
+
+from tkinter import ttk
+
+from .areas import BatchResult, batch_headers, batch_text
+from .exports import delimited_text, export_rows
+from .output import to_text
+from .widgets import bind_clipboard_shortcuts
+
+
+class ResultsPanel(ttk.Frame):
+    def __init__(self, master, tr):
+        super().__init__(master)
+        self.tr = tr
+        self.result = None
+        self.enabled = False
+        self.modified = False
+        self.cell_editor = None
+        self.edit_target = None
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.tree = ttk.Treeview(self, show="headings", selectmode="extended")
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        for orientation, command, row, column, sticky in (
+            ("vertical", self.tree.yview, 0, 1, "ns"),
+            ("horizontal", self.tree.xview, 1, 0, "ew"),
+        ):
+            bar = ttk.Scrollbar(
+                self, orient=orientation,
+                command=lambda *args, command=command: self._scroll(command, *args),
+            )
+            bar.grid(row=row, column=column, sticky=sticky)
+            self.tree.configure(**{
+                "yscrollcommand" if orientation == "vertical" else "xscrollcommand": bar.set
+            })
+        self.tree.bind("<Double-1>", self._edit_clicked)
+        self.tree.bind("<Return>", self._edit_selected)
+        self.tree.bind("<F2>", self._edit_selected)
+        self.tree.bind("<Control-c>", self._copy)
+        self.tree.bind("<Configure>", lambda event: self.finish_edit())
+
+    def _scroll(self, command, *args):
+        self.finish_edit()
+        command(*args)
+
+    def rows(self):
+        if self.result is None:
+            return []
+        text = (
+            batch_text(self.result, self.tr) if isinstance(self.result, BatchResult)
+            else to_text(self.result)
+        )
+        return export_rows(self.result, text, self.tr)
+
+    def show(self, result):
+        self.finish_edit(commit=False)
+        self.result = result
+        self.modified = False
+        if isinstance(result, BatchResult):
+            headers = batch_headers(result, self.tr)
+            values = self.rows()[1:]
+        else:
+            values = self.rows()
+            width = max((len(row) for row in values), default=0)
+            headers = [self.tr("area_name"), self.tr("text")][:width]
+            headers += [str(index + 1) for index in range(len(headers), width)]
+        columns = tuple(f"column_{index}" for index in range(len(headers)))
+        if self.tree.cget("columns") != columns:
+            self.tree.configure(columns=columns)
+            for column in columns:
+                self.tree.column(column, width=180, minwidth=70, stretch=False)
+        for column, header in zip(columns, headers, strict=True):
+            self.tree.heading(column, text=header)
+        existing = set(self.tree.get_children())
+        for index, row in enumerate(values):
+            iid = str(index)
+            displayed = [value if value is not None else "" for value in row]
+            if iid in existing:
+                self.tree.item(iid, values=displayed)
+                existing.remove(iid)
+            else:
+                self.tree.insert("", "end", iid=iid, values=displayed)
+        if existing:
+            self.tree.delete(*existing)
+
+    def _edit_clicked(self, event):
+        row = self.tree.identify_row(event.y)
+        column = self.tree.identify_column(event.x)
+        if row and column:
+            self.begin_edit(row, int(column[1:]) - 1)
+        return "break"
+
+    def _edit_selected(self, event):
+        selection = self.tree.selection()
+        if selection:
+            self.begin_edit(selection[0], 1)
+        return "break"
+
+    def begin_edit(self, row, column):
+        self.finish_edit()
+        if not self.enabled or not isinstance(self.result, BatchResult):
+            return
+        if not 1 <= column <= len(self.result.columns):
+            return
+        box = self.tree.bbox(row, f"column_{column}")
+        if not box:
+            return
+        value = self.result.rows[int(row)].values[column - 1]
+        editor = ttk.Entry(self.tree)
+        editor.insert(0, value or "")
+        editor.selection_range(0, "end")
+        bind_clipboard_shortcuts(editor)
+        self.cell_editor = editor
+        self.edit_target = row, column, value
+        editor.place(x=box[0], y=box[1], width=box[2], height=box[3])
+        editor.focus_set()
+        editor.bind("<Return>", lambda event: self._end_edit())
+        editor.bind("<Escape>", lambda event: self._end_edit(commit=False))
+        editor.bind("<FocusOut>", lambda event: self.finish_edit())
+
+    def _end_edit(self, *, commit=True):
+        self.finish_edit(commit=commit)
+        self.tree.focus_set()
+        return "break"
+
+    def finish_edit(self, *, commit=True):
+        if self.cell_editor is None:
+            return
+        editor = self.cell_editor
+        row, column, original = self.edit_target
+        value = editor.get()
+        self.cell_editor = self.edit_target = None
+        editor.destroy()
+        if commit and self.enabled and value != (original or ""):
+            self.result.rows[int(row)].values[column - 1] = value
+            self.tree.set(row, f"column_{column}", value)
+            self.modified = True
+
+    def _copy(self, event):
+        self.finish_edit()
+        rows = self.rows()
+        if isinstance(self.result, BatchResult):
+            selected = [rows[0], *(rows[int(iid) + 1] for iid in self.tree.selection())]
+        else:
+            selected = [rows[int(iid)] for iid in self.tree.selection()]
+        if selected and self.tree.selection():
+            self.clipboard_clear()
+            self.clipboard_append(delimited_text(selected, "\t"))
+        return "break"

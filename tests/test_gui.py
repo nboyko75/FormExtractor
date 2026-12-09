@@ -1,5 +1,4 @@
 import csv
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -264,8 +263,8 @@ def test_pdf_rotation_and_inverse_restore_preview_even_after_reopen(form, tmp_pa
 
 
 def test_import_button_preview_and_initial_states(form, image_path, monkeypatch):
-    assert form.notebook.tab(0, "text") == "Text"
-    assert form.notebook.select() == str(form.text_editor.master)
+    assert form.results_panel.tree.get_children() == ()
+    assert not hasattr(form, "notebook")
     assert form.recognize_button.instate(["disabled"])
     assert form.save_button.instate(["disabled"])
     monkeypatch.setattr(
@@ -314,10 +313,10 @@ def test_recognition_disables_duplicate_requests_and_delivers_result(form, image
     form._poll_job()
     assert job.closed
     assert form.job is None
-    assert "Identifier: 00123" in form.text_editor.get("1.0", "end")
-    assert json.loads(form.json_editor.get("1.0", "end"))["pages"][0]["page"] == 1
+    assert ["2. Identifier", "00123"] in form.results_panel.rows()
+    assert form.result.pages[0].page == 1
     assert form.save_button.instate(["!disabled"])
-    assert not form.text_editor.edit_modified()
+    assert not form.results_panel.modified
 
 
 def test_worker_error_recovers_controls(form, image_path):
@@ -338,17 +337,14 @@ def test_worker_error_recovers_controls(form, image_path):
 def test_recognition_displays_unpaired_paddle_text(form, image_path, result):
     result.pages[0].text = "Unpaired heading\nRecognized text without a field label"
     recognize_result(form, image_path, result)
-    text = form.text_editor.get("1.0", "end-1c")
+    text = str(form.results_panel.rows())
     assert "Recognized text without a field label" in text
     assert "Unpaired heading" in text
 
 
-@pytest.mark.parametrize("suffix", [".txt", ".json"])
-def test_save_formats_and_edits(form, monkeypatch, image_path, result, tmp_path, suffix):
+def test_default_save_offers_all_formats(form, monkeypatch, image_path, result, tmp_path):
     recognize_result(form, image_path, result)
-    editor = form.json_editor if suffix == ".json" else form.text_editor
-    form.notebook.select(editor.master)
-    destination = tmp_path / ("result" + suffix)
+    destination = tmp_path / "result.json"
     dialogs = []
 
     def choose(**kwargs):
@@ -356,39 +352,64 @@ def test_save_formats_and_edits(form, monkeypatch, image_path, result, tmp_path,
         return str(destination)
 
     monkeypatch.setattr("formextractor.mainform.filedialog.asksaveasfilename", choose)
-    form.text_editor.insert("end", "\nReviewed: Україна")
     form.save()
     assert {pattern for _, pattern in dialogs[0]["filetypes"]} == {"*.txt", "*.json", "*.xlsx"}
-    assert dialogs[0]["defaultextension"] == suffix
-    assert dialogs[0]["filetypes"][0][1] == "*" + suffix
-    if suffix == ".txt":
-        assert ["Reviewed", "Україна"] in list(
-            csv.reader(destination.read_text(encoding="utf-8").splitlines())
-        )
-        assert not form.text_editor.edit_modified()
-    else:
-        assert DocumentResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
+    assert dialogs[0]["defaultextension"] == ".txt"
+    assert DocumentResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
 
 
-def test_invalid_json_does_not_replace_saved_file(form, monkeypatch, image_path, result, tmp_path):
-    recognize_result(form, image_path, result)
-    destination = tmp_path / "result.json"
-    destination.write_text("previous", encoding="utf-8")
-    monkeypatch.setattr(
-        "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
+def test_results_table_edits_cancel_copy_and_lock(form, image_path):
+    from formextractor.areas import BatchResult, BatchRow
+
+    form.load_document(image_path)
+    add_test_area(form)
+    form.area_editor.areas[0].name = "Identifier"
+    result = BatchResult(
+        source=str(image_path), language="en", file_mask="*",
+        areas=list(form.area_editor.areas), columns=[1],
+        rows=[BatchRow(file=str(image_path), values=["00123"], error="Area 2: no match")],
     )
-    form.json_editor.delete("1.0", "end")
-    form.json_editor.insert("1.0", "invalid JSON")
-    form.save()
-    assert destination.read_text(encoding="utf-8") == "previous"
-    assert form.test_errors[-1][0] == "Cannot save result"
+    form.result = result
+    panel = form.results_panel
+    panel.show(result)
+    form._update_controls()
+    form.root.deiconify()
+    form.root.update()
+    assert [panel.tree.heading(c, "text") for c in panel.tree["columns"]] == [
+        "File", "Identifier", form.tr("batch_error"),
+    ]
+    panel.begin_edit("0", 0)
+    assert panel.cell_editor is None
+    panel.begin_edit("0", 2)
+    assert panel.cell_editor is None
+    panel.begin_edit("0", 1)
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "canceled")
+    panel._end_edit(commit=False)
+    assert result.rows[0].values == ["00123"]
+    assert not panel.modified
+    panel.begin_edit("0", 1)
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "00999")
+    panel._end_edit()
+    assert panel.modified
+    assert panel.tree.item("0", "values") == (image_path.name, "00999", "Area 2: no match")
+    panel.tree.selection_set("0")
+    panel._copy(None)
+    assert "\t00999\t" in panel.clipboard_get()
+    panel.enabled = False
+    panel.begin_edit("0", 1)
+    assert panel.cell_editor is None
+    panel.show(None)
+    assert not panel.tree.get_children()
+    assert not panel.modified
 
 
 @pytest.mark.parametrize("suffix,menu_index", [(".txt", 0), (".json", 1), (".xlsx", 2)])
 def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, menu_index):
     from openpyxl import load_workbook
 
-    from formextractor.areas import BatchResult, BatchRow, batch_text
+    from formextractor.areas import BatchResult, BatchRow
 
     form.load_document(image_path)
     add_test_area(form)
@@ -404,9 +425,14 @@ def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, 
         ],
     )
     form.result = result
-    form._set_editor(form.text_editor, batch_text(result, form.tr))
-    form._set_editor(form.json_editor, result.model_dump_json())
+    form.results_panel.show(result)
     form._update_controls()
+    form.root.deiconify()
+    form.root.update()
+    form.results_panel.begin_edit("0", 1)
+    assert form.results_panel.cell_editor is not None
+    form.results_panel.cell_editor.delete(0, "end")
+    form.results_panel.cell_editor.insert(0, "00987")
     assert form.delimiter.get() == ","
     form.delimiter.set(";")
     destination = tmp_path / ("export" + suffix)
@@ -419,6 +445,8 @@ def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, 
     monkeypatch.setattr("formextractor.mainform.filedialog.asksaveasfilename", choose)
     form.save_button_menu.invoke(menu_index)
     assert not form.test_errors
+    assert result.rows[0].values == ["00987"]
+    assert not form.results_panel.modified
     assert dialogs[0]["defaultextension"] == suffix
     assert [pattern for _, pattern in dialogs[0]["filetypes"]] == ["*" + suffix]
     if suffix == ".json":
@@ -464,11 +492,11 @@ def test_bad_import_preserves_current_document_and_results(form, image_path, res
 
 def test_declining_discard_keeps_edited_results(form, monkeypatch, image_path, result):
     recognize_result(form, image_path, result)
-    form.text_editor.insert("end", "correction")
+    form.results_panel.modified = True
     monkeypatch.setattr("formextractor.mainform.messagebox.askyesno", lambda *a, **k: False)
     form.recognize()
     assert form.job is None
-    assert form.text_editor.get("1.0", "end-1c").endswith("correction")
+    assert form.results_panel.modified
 
 
 def test_exit_stops_background_job(desktop, image_path, tmp_path):
@@ -618,7 +646,7 @@ def test_settings_save_warns_and_stops_worker(form, image_path, monkeypatch):
 
 def test_settings_declined_discard_keeps_session(form, image_path, result, monkeypatch):
     recognize_result(form, image_path, result)
-    form.text_editor.insert("end", "correction")
+    form.results_panel.modified = True
     original_settings = form.preferences_path.read_text(encoding="utf-8")
     monkeypatch.setattr("formextractor.mainform.messagebox.askyesno", lambda *a, **k: False)
     form.show_settings()
@@ -627,8 +655,8 @@ def test_settings_declined_discard_keeps_session(form, image_path, result, monke
     assert form.settings_form.window.winfo_exists()
     assert form.preferences_path.read_text(encoding="utf-8") == original_settings
     assert not form.restart_requested
-    assert form.text_editor.get("1.0", "end-1c").endswith("correction")
-    form.text_editor.edit_modified(False)
+    assert form.results_panel.modified
+    form.results_panel.modified = False
 
 
 def test_settings_write_failure_keeps_dialog_and_session(form, monkeypatch):
@@ -1007,7 +1035,9 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
         ("2", "Area 2", "Number", "Handwritten text"),
         ("3", "Area 3", "Date", "Handwritten text"),
     ]
-    assert panel.winfo_rooty() > form.notebook.winfo_rooty() + form.notebook.winfo_height()
+    assert panel.winfo_rooty() > (
+        form.results_panel.winfo_rooty() + form.results_panel.winfo_height()
+    )
     panel.begin_edit(str(id(first)), "number")
     assert panel.cell_editor is None
     panel.begin_edit(str(id(first)), "name")
@@ -1464,23 +1494,19 @@ def test_masked_batch_request_displays_and_saves_tabular_results(
     job.message = ("batch_result", result.model_dump_json())
     form.root.after_cancel(form.poll_id)
     form._poll_job()
-    header = form.text_editor.get("1.0", "1.end")
-    assert [cell.strip() for cell in header.split("|")[1:-1]] == ["File", area_name or "Area 1"]
-    assert "| scan2.png | value" in form.text_editor.get("1.0", "end")
-    assert json.loads(form.json_editor.get("1.0", "end"))["columns"] == [1]
+    tree = form.results_panel.tree
+    assert [tree.heading(column, "text") for column in tree["columns"]] == [
+        "File", area_name or "Area 1",
+    ]
+    assert ("scan2.png", "value") in [tree.item(row, "values") for row in tree.get_children()]
+    assert form.result.columns == [1]
     assert "2 file(s)" in form.status.get()
-    assert form.notebook.select() == str(form.text_editor.master)
     destination = tmp_path / "batch.json"
     monkeypatch.setattr(
         "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
     )
     form.save()
     assert BatchResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
-    form.json_editor.delete("1.0", "end")
-    form.json_editor.insert("1.0", '{"columns": []}')
-    form.save()
-    assert BatchResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
-    assert form.test_errors[-1][0] == "Cannot save result"
 
 
 def test_no_areas_or_no_mask_matches_cannot_start_recognition(form, image_path, monkeypatch):
@@ -1509,7 +1535,7 @@ def test_progress_updates_current_file_and_stop_cancels_polling(form, image_path
             return self.notices.pop(0) if self.notices else None
 
     recognize_result(form, image_path, result)
-    previous_text = form.text_editor.get("1.0", "end-1c")
+    previous_rows = form.results_panel.rows()
     assert form.stop_button.instate(["disabled"])
     form.job_factory = ProgressJob
     form.recognize()
@@ -1530,7 +1556,7 @@ def test_progress_updates_current_file_and_stop_cancels_polling(form, image_path
     assert form.stop_button.instate(["disabled"])
     assert form.recognize_button.instate(["!disabled"])
     assert form.status.get() == "Recognition stopped."
-    assert form.text_editor.get("1.0", "end-1c") == previous_text
+    assert form.results_panel.rows() == previous_rows
     # No stale queued notice from the canceled job can replace the stopped status.
     form._poll_job()
     assert form.status.get() == "Recognition stopped."
@@ -1564,7 +1590,7 @@ def test_splitter_mask_and_zoom_are_saved_without_closing(form, image_path):
 
 
 def test_area_results_display_before_completion_and_survive_stop(form, image_path):
-    from formextractor.areas import BatchResult, BatchRow
+    from formextractor.areas import BatchRow
 
     form.load_document(image_path)
     add_test_area(form)
@@ -1577,10 +1603,9 @@ def test_area_results_display_before_completion_and_survive_stop(form, image_pat
     form.root.after_cancel(form.poll_id)
     form._poll_job()
     assert form.job is job and not job.closed
-    assert "First area" in form.text_editor.get("1.0", "end-1c")
-    partial = BatchResult.model_validate_json(form.json_editor.get("1.0", "end-1c"))
-    assert partial.rows == [row]
-    assert form.text_editor.cget("state") == "disabled"
+    assert "First area" in str(form.results_panel.rows())
+    assert form.result.rows == [row]
+    assert not form.results_panel.enabled
     assert form.save_button.instate(["disabled"])
 
     row.values[1] = "Second area"
@@ -1590,7 +1615,7 @@ def test_area_results_display_before_completion_and_survive_stop(form, image_pat
     assert len(form.result.rows) == 1
     assert form.result.rows[0].values == ["First area", "Second area"]
     form.stop_recognition()
-    assert "Second area" in form.text_editor.get("1.0", "end-1c")
+    assert "Second area" in str(form.results_panel.rows())
     assert form.save_button.instate(["!disabled"])
 
     # A new run replaces partial rows instead of retaining a prior run's values.
@@ -1600,4 +1625,4 @@ def test_area_results_display_before_completion_and_survive_stop(form, image_pat
     form.root.after_cancel(form.poll_id)
     form._poll_job()
     assert form.result.rows == [row]
-    assert "Second area" not in form.text_editor.get("1.0", "end-1c")
+    assert "Second area" not in str(form.results_panel.rows())

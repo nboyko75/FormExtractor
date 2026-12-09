@@ -15,6 +15,24 @@ from formextractor.paddle import LayoutResult, PaddleLayout, PaddleTextDetector
 from formextractor.recognition_types import AREA_CHARACTERS
 
 
+@pytest.mark.parametrize("second,expected,calls", [("3.2", "3.2", 2), ("32", "32", 3)])
+def test_number_area_uses_agreeing_tight_crops(monkeypatch, second, expected, calls):
+    adapter = PaddleLayout()
+    received = []
+
+    def analyze(image, *, kind):
+        received.append(image.size)
+        value = ["3.2", second, "32"][len(received) - 1]
+        return LayoutResult(value, {"rec_text": value, "rec_score": 0.95})
+
+    monkeypatch.setattr(adapter, "analyze", analyze)
+    path = Path(__file__).parent / "data/text_fields/haysyn/raw_12.png"
+    with Image.open(path) as image:
+        result = adapter.analyze_area(image, kind="number")
+    assert result.area_value(kind="number") == expected
+    assert len(received) == calls
+
+
 @pytest.mark.parametrize(
     "markdown,kind,readings,expected",
     [

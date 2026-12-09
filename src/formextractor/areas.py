@@ -93,7 +93,7 @@ def read_areas(value) -> list[RecognitionArea]:
 
 
 def area_definition_path(source: Path) -> Path:
-    return source.with_name(source.stem + "_areas.txt")
+    return source.with_name(source.stem + "_areas.json")
 
 
 def load_area_definitions(source: Path) -> list[RecognitionArea] | None:

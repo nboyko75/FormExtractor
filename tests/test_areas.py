@@ -27,7 +27,7 @@ def area(number=1, page=1, x1=0.0, x2=0.5):
 
 def test_portable_area_definitions_round_trip_and_clear(tmp_path):
     source = tmp_path / "form.scan.pdf"
-    assert area_definition_path(source).name == "form.scan_areas.txt"
+    assert area_definition_path(source).name == "form.scan_areas.json"
     assert load_area_definitions(source) is None
     areas = [area(), area(2, page=3)]
     areas[1].name = "Адреса"

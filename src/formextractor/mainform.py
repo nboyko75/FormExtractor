@@ -16,7 +16,6 @@ from .area_editor import AreaEditor
 from .areas import (
     BatchResult,
     BatchRow,
-    batch_text,
     load_area_definitions,
     matching_files,
     read_areas,
@@ -27,12 +26,13 @@ from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
 from .errors import ExtractionError
-from .exports import delimited_text, excel_content, export_rows
+from .exports import delimited_text, excel_content
 from .jobs import RecognitionJob
 from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
-from .output import to_text, validate_output_path, write_output
+from .output import validate_output_path, write_output
 from .recognition_types import AREA_KINDS
+from .results_panel import ResultsPanel
 from .rotation import pdf_rotation_base, rotate_areas, rotate_page, rotated_document
 from .rotation_control import RotationControl
 from .schema import DocumentResult
@@ -439,10 +439,8 @@ class MainForm:
         ttk.Label(right, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
         )
-        self.notebook = ttk.Notebook(right)
-        self.notebook.grid(row=1, column=0, sticky="nsew")
-        self.text_editor = self._add_editor(self.tr("text"), wrap="none")
-        self.json_editor = self._add_editor("JSON", wrap="none")
+        self.results_panel = ResultsPanel(right, self.tr)
+        self.results_panel.grid(row=1, column=0, sticky="nsew")
         ttk.Label(right, text=self.tr("engine")).grid(row=2, column=0, sticky="w", pady=(8, 8))
         actions = ttk.Frame(right)
         actions.grid(row=3, column=0, sticky="ew", pady=(4, 0))
@@ -538,32 +536,6 @@ class MainForm:
             self.right_panes.sashpos(0, round(self.right_panes.winfo_height() * ratio))
             self.areas_split_initialized = True
 
-    def _add_editor(self, title: str, *, wrap: str) -> tk.Text:
-        frame = ttk.Frame(self.notebook)
-        frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=1)
-        editor = tk.Text(
-            frame,
-            wrap=wrap,
-            font=("Consolas", 11),
-            undo=True,
-            padx=12,
-            pady=12,
-            borderwidth=0,
-            highlightthickness=0,
-        )
-        editor.grid(row=0, column=0, sticky="nsew")
-        bind_clipboard_shortcuts(editor)
-        vertical = ttk.Scrollbar(frame, orient="vertical", command=editor.yview)
-        vertical.grid(row=0, column=1, sticky="ns")
-        editor.configure(yscrollcommand=vertical.set)
-        if wrap == "none":
-            horizontal = ttk.Scrollbar(frame, orient="horizontal", command=editor.xview)
-            horizontal.grid(row=1, column=0, sticky="ew")
-            editor.configure(xscrollcommand=horizontal.set)
-        self.notebook.add(frame, text=title)
-        return editor
-
     def _update_controls(self) -> None:
         busy = self.job is not None
         if busy:
@@ -602,11 +574,11 @@ class MainForm:
             button.state(["!disabled"] if enabled else ["disabled"])
             selected = self.area_editor.mode == mode and self.area_editor.kind == kind
             button.state(["pressed"] if selected else ["!pressed"])
-        for editor in (self.text_editor, self.json_editor):
-            editor.configure(state="normal" if self.result is not None and not busy else "disabled")
+        self.results_panel.enabled = self.result is not None and not busy
 
     def _confirm_discard_edits(self) -> bool:
-        if any(editor.edit_modified() for editor in (self.text_editor, self.json_editor)):
+        self.results_panel.finish_edit()
+        if self.results_panel.modified:
             return messagebox.askyesno(self.tr("unsaved"), self.tr("discard"), parent=self.root)
         return True
 
@@ -681,8 +653,7 @@ class MainForm:
         self.page_label.set(self.tr("page", number=page_number, count=count))
         self.result = None
         self.batch_sources = []
-        self._set_editor(self.text_editor, "")
-        self._set_editor(self.json_editor, "")
+        self.results_panel.show(None)
         self.status.set(self.tr("areas_ready"))
         self._update_controls()
         self._draw_preview()
@@ -874,14 +845,6 @@ class MainForm:
         if not self.rotation_control.dragging:
             self.area_editor.render()
 
-    @staticmethod
-    def _set_editor(editor: tk.Text, content: str) -> None:
-        editor.configure(state="normal")
-        editor.delete("1.0", "end")
-        editor.insert("1.0", content)
-        editor.edit_reset()
-        editor.edit_modified(False)
-
     def recognize(self) -> None:
         if self.source is None or self.job is not None or not self._confirm_discard_edits():
             return
@@ -955,11 +918,7 @@ class MainForm:
                 else DocumentResult.model_validate_json(content)
             )
             self.result = result
-            self._set_editor(
-                self.text_editor,
-                batch_text(result, self.tr) if isinstance(result, BatchResult) else to_text(result),
-            )
-            self._set_editor(self.json_editor, result.model_dump_json(indent=2) + "\n")
+            self.results_panel.show(result)
             self.status.set(
                 self.tr(
                     "batch_complete",
@@ -994,10 +953,8 @@ class MainForm:
                 break
         else:
             self.result.rows.append(row)
-        self._set_editor(self.text_editor, batch_text(self.result, self.tr))
-        self._set_editor(self.json_editor, self.result.model_dump_json(indent=2) + "\n")
-        self.text_editor.configure(state="disabled")
-        self.json_editor.configure(state="disabled")
+        self.results_panel.show(self.result)
+        self.results_panel.enabled = False
 
     def _finish_job(self) -> None:
         if self.job is not None:
@@ -1035,8 +992,8 @@ class MainForm:
     def save(self, output_format: str | None = None) -> None:
         if self.result is None or self.source is None or self.job is not None:
             return
-        json_selected = self.notebook.select() == str(self.json_editor.master)
-        extension = output_format or (".json" if json_selected else ".txt")
+        self.results_panel.finish_edit()
+        extension = output_format or ".txt"
         formats = {".txt": "text_files", ".json": "json_files", ".xlsx": "excel_files"}
         types = [(self.tr(formats[extension]), "*" + extension)]
         if output_format is None:
@@ -1065,13 +1022,9 @@ class MainForm:
             if output_format is not None and destination.suffix.lower() != output_format:
                 raise ExtractionError(self.tr("format_extension_error", extension=output_format))
             if destination.suffix.lower() == ".json":
-                editor = self.json_editor
-                # Keep edited JSON compatible with the application's output contract.
-                value = type(self.result).model_validate_json(editor.get("1.0", "end-1c"))
-                content = value.model_dump_json(indent=2) + "\n"
+                content = self.result.model_dump_json(indent=2) + "\n"
             elif destination.suffix.lower() in (".txt", ".xlsx"):
-                editor = self.text_editor
-                rows = export_rows(self.result, editor.get("1.0", "end-1c"), self.tr)
+                rows = self.results_panel.rows()
                 if destination.suffix.lower() == ".xlsx":
                     content = excel_content(rows)
                 else:
@@ -1087,7 +1040,7 @@ class MainForm:
         except Exception as exc:
             messagebox.showerror(self.tr("save_error"), self.tr.error(exc), parent=self.root)
             return
-        editor.edit_modified(False)
+        self.results_panel.modified = False
         self.status.set(self.tr("saved", name=destination.name))
 
     def show_settings(self) -> None:

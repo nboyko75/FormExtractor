@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 
 from .errors import ExtractionError
+from .field_images import pen_stroke_mask
 from .form_alignment import RuledPage
 from .recognition_types import AreaSourceType
 from .text_regions import TextRegions, table_border_mask
@@ -184,6 +185,10 @@ class PageMatcher:
         with self._crop(template) as crop:
             pixels = np.asarray(crop)
             rgb = pixels[:, :, :3].copy()
+            pen = pen_stroke_mask(rgb) if source_type == "handwritten" else None
+            if pen is not None:
+                rgb[~pen] = 255
+                return Image.fromarray(rgb)
             if source_type == "printed" and pixels.shape[2] == 4:
                 # Retain print and uncertain text, removing only positively
                 # classified handwriting. Matching always uses the full form.

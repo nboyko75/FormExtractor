@@ -5,6 +5,26 @@ import numpy as np
 from PIL import Image
 
 
+def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
+    """Find substantial blue/violet pen strokes in an explicitly handwritten crop.
+
+    Work before detector masking: short digits and regular numeric handwriting
+    can be missed or classified as print. Ignore isolated scanner colour noise.
+    """
+    channels = rgb.astype(np.int16)
+    red, green, blue = channels[:, :, 0], channels[:, :, 1], channels[:, :, 2]
+    seeds = (blue - green > 40) & (blue - red > 10) & (green < 210)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(seeds.astype(np.uint8), 8)
+    keep = [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= 12]
+    if not keep:
+        return None
+    selected = np.isin(labels, keep).astype(np.uint8)
+    # Include pale antialiasing and ink touching a black rule, but do not expand
+    # the selection into the neutral printed rule or neighbouring black labels.
+    fringe = cv2.dilate(selected, np.ones((3, 3), np.uint8)) != 0
+    return fringe & (blue - green > 10) & (blue - red > 3)
+
+
 def remove_area_borders(image: Image.Image) -> Image.Image:
     """Erase long cell rules on a copy, retaining the crop size and crossing strokes."""
     pixels = np.asarray(image.convert("RGB")).copy()
