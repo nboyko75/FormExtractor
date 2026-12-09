@@ -27,7 +27,7 @@ from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
 from .errors import ExtractionError
-from .exports import delimited_text, excel_content
+from .exports import export_contents
 from .jobs import RecognitionJob
 from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
@@ -1020,8 +1020,6 @@ class MainForm:
         if self.result is None or self.source is None or self.job is not None:
             return
         self.results_panel.finish_edit()
-        panel = next((panel for panel in self.table_panels.values()
-                      if str(panel) == self.result_tabs.select()), self.results_panel)
         for table_panel in self.table_panels.values():
             table_panel.finish_edit()
         extension = output_format or ".txt"
@@ -1052,26 +1050,25 @@ class MainForm:
         try:
             if output_format is not None and destination.suffix.lower() != output_format:
                 raise ExtractionError(self.tr("format_extension_error", extension=output_format))
-            if destination.suffix.lower() == ".json":
-                content = self.result.model_dump_json(indent=2) + "\n"
-            elif destination.suffix.lower() in (".txt", ".xlsx"):
-                rows = panel.rows()
-                if destination.suffix.lower() == ".xlsx":
-                    content = excel_content(rows)
-                else:
-                    delimiter = self.delimiter.get()
-                    if len(delimiter) != 1 or delimiter in '\r\n"\0':
-                        raise ExtractionError(self.tr("delimiter_error"))
-                    content = delimited_text(rows, delimiter)
-            else:
+            if destination.suffix.lower() not in formats:
                 raise ExtractionError(self.tr("extension_error"))
-            for source in self.batch_sources:
-                validate_output_path(destination, source)
-            write_output(destination, content, source=self.source)
+            delimiter = self.delimiter.get()
+            if destination.suffix.lower() == ".txt" and (
+                len(delimiter) != 1 or delimiter in '\r\n"\0'
+            ):
+                raise ExtractionError(self.tr("delimiter_error"))
+            outputs = export_contents(self.result, destination, self.tr, delimiter=delimiter)
+            for path in outputs:
+                for source in [self.source, *self.batch_sources]:
+                    validate_output_path(path, source)
+            for path, content in outputs.items():
+                write_output(path, content, source=self.source)
         except Exception as exc:
             messagebox.showerror(self.tr("save_error"), self.tr.error(exc), parent=self.root)
             return
-        panel.modified = False
+        self.results_panel.modified = False
+        for table_panel in self.table_panels.values():
+            table_panel.modified = False
         self.status.set(self.tr("saved", name=destination.name))
 
     def show_settings(self) -> None:

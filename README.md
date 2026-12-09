@@ -167,6 +167,10 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 - **Save...** offers `.txt`, `.json`, and `.xlsx` exports, defaulting to `.txt`.
   All formats include the same corrected table values. Text exports use the selected
   delimiter; JSON and Excel preserve the original value types and leading zeros.
+  Saving includes every results tab: Excel contains a `Results` sheet plus `Table1`,
+  `Table2`, etc. Text and JSON also save each table to a separate file, for example
+  `results_table1.txt` or `results_table1.json`. The main JSON retains its nested
+  `tables` data as well. Pending cell edits in all tabs are committed before saving.
 - **Exit** closes the window and stops its recognition worker.
 
 The menu provides **File → Import, Recognize, Save, Settings, Exit** and **Help → App manual (F1), About**.

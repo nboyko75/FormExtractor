@@ -526,6 +526,107 @@ def test_invalid_delimiter_preserves_export(
     assert form.test_errors[-1][1] == form.tr("delimiter_error")
 
 
+@pytest.mark.parametrize("suffix", [".txt", ".json", ".xlsx"])
+@pytest.mark.parametrize("selected_table", [False, True])
+def test_save_all_tables_and_pending_edits(
+    form, monkeypatch, image_path, tmp_path, suffix, selected_table,
+):
+    from openpyxl import load_workbook
+
+    from formextractor.areas import BatchResult, BatchRow
+
+    form.load_document(image_path)
+    add_test_area(form)
+    result = BatchResult(
+        source=str(image_path), language="uk", file_mask="*",
+        areas=list(form.area_editor.areas), columns=[1],
+        rows=[BatchRow(file=str(image_path), values=["main value"])],
+    )
+    for index in (1, 2):
+        table = result.model_copy(deep=True)
+        table.tables = {}
+        table.areas[0].name = f"Table{index}.Area1"
+        table.rows = [
+            BatchRow(file=str(image_path), values=[value])
+            for value in ["00123", "=1+2", 'Україна; "quoted"\nnext line', None]
+        ]
+        result.tables[f"Table{index}"] = table
+    form.result = result
+    form._show_results(result)
+    form._update_controls()
+    form.root.deiconify()
+    panel = form.table_panels["Table1"]
+    form.result_tabs.select(panel)
+    form.root.update()
+    panel.begin_edit("0", 1)
+    assert panel.cell_editor is not None
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "00987")
+    if not selected_table:
+        form.result_tabs.select(form.results_panel)
+    destination = tmp_path / ("export" + suffix)
+    monkeypatch.setattr(
+        "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
+    )
+    form.delimiter.set(";")
+    form.save(suffix)
+    assert not form.test_errors
+    assert result.tables["Table1"].rows[0].values == ["00987"]
+    assert not any(p.modified for p in [form.results_panel, *form.table_panels.values()])
+    expected = {
+        "Results": form.results_panel.rows(),
+        **{name: p.rows() for name, p in form.table_panels.items()},
+    }
+    if suffix == ".xlsx":
+        with destination.open("rb") as handle:
+            workbook = load_workbook(handle)
+            assert workbook.sheetnames == ["Results", "Table1", "Table2"]
+            for name, rows in expected.items():
+                assert [list(row) for row in workbook[name].values] == rows
+            assert workbook["Table1"]["B3"].data_type == "s"
+            workbook.close()
+    else:
+        for index, (name, rows) in enumerate(expected.items()):
+            path = destination if index == 0 else tmp_path / f"export_table{index}{suffix}"
+            if suffix == ".txt":
+                with path.open(encoding="utf-8", newline="") as handle:
+                    assert list(csv.reader(handle, delimiter=";")) == [
+                        [value or "" for value in row] for row in rows
+                    ]
+            else:
+                saved = BatchResult.model_validate_json(path.read_text(encoding="utf-8"))
+                assert saved == (result if index == 0 else result.tables[name])
+
+
+def test_table_sidecar_source_collision_prevents_all_writes(
+    form, monkeypatch, image_path, tmp_path,
+):
+    from formextractor.areas import BatchResult, BatchRow
+
+    form.load_document(image_path)
+    add_test_area(form)
+    result = BatchResult(
+        source=str(image_path), language="uk", file_mask="*",
+        areas=list(form.area_editor.areas), columns=[1],
+        rows=[BatchRow(file=str(image_path), values=["value"])],
+    )
+    result.tables["Table1"] = result.model_copy(deep=True)
+    form.result = result
+    form._show_results(result)
+    destination = tmp_path / "export.json"
+    destination.write_text("previous", encoding="utf-8")
+    source = tmp_path / "export_table1.json"
+    source.write_text("source", encoding="utf-8")
+    form.batch_sources = [source]
+    monkeypatch.setattr(
+        "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
+    )
+    form.save(".json")
+    assert form.test_errors
+    assert destination.read_text(encoding="utf-8") == "previous"
+    assert source.read_text(encoding="utf-8") == "source"
+
+
 def test_bad_import_preserves_current_document_and_results(form, image_path, result, tmp_path):
     recognize_result(form, image_path, result)
     form.load_document(tmp_path / "missing.png")

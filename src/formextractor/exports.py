@@ -9,6 +9,7 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 
 from .areas import BatchResult, batch_headers, batch_text
+from .output import to_text
 
 
 def export_rows(result, text: str, tr) -> list[list[str | None]]:
@@ -58,18 +59,45 @@ def delimited_text(rows: list[list[str | None]], delimiter: str) -> str:
     return stream.getvalue()
 
 
-def excel_content(rows: list[list[str | None]]) -> bytes:
+def excel_content(
+    rows: list[list[str | None]],
+    tables: dict[str, list[list[str | None]]] | None = None,
+) -> bytes:
     workbook = Workbook(write_only=True)
-    sheet = workbook.create_sheet("Results")
-    for row in rows:
-        cells = []
-        for value in row:
-            cell = WriteOnlyCell(sheet, value=value)
-            # OCR values are strings, including identifiers and formula-like text.
-            cell.data_type = "s"
-            cells.append(cell)
-        sheet.append(cells)
+    for name, sheet_rows in [("Results", rows), *(tables or {}).items()]:
+        sheet = workbook.create_sheet(name)
+        for row in sheet_rows:
+            cells = []
+            for value in row:
+                cell = WriteOnlyCell(sheet, value=value)
+                # OCR values are strings, including identifiers and formula-like text.
+                cell.data_type = "s"
+                cells.append(cell)
+            sheet.append(cells)
     stream = io.BytesIO()
     workbook.save(stream)
     workbook.close()
     return stream.getvalue()
+
+
+def export_contents(
+    result, destination: Path, tr, *, delimiter: str = ",",
+) -> dict[Path, str | bytes]:
+    """Prepare every output before writing, independent of the selected results tab."""
+    tables = result.tables if isinstance(result, BatchResult) else {}
+
+    def rows(value):
+        text = batch_text(value, tr) if isinstance(value, BatchResult) else to_text(value)
+        return export_rows(value, text, tr)
+
+    if destination.suffix.lower() == ".xlsx":
+        return {destination: excel_content(rows(result), {
+            name: rows(table) for name, table in tables.items()
+        })}
+    outputs = {destination: result}
+    for index, table in enumerate(tables.values(), 1):
+        path = destination.with_name(f"{destination.stem}_table{index}{destination.suffix}")
+        outputs[path] = table
+    if destination.suffix.lower() == ".json":
+        return {path: value.model_dump_json(indent=2) + "\n" for path, value in outputs.items()}
+    return {path: delimited_text(rows(value), delimiter) for path, value in outputs.items()}
