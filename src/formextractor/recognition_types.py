@@ -2,8 +2,8 @@
 
 from typing import Literal
 
-AreaKind = Literal["text", "number", "date"]
-AREA_KINDS = ("text", "number", "date")
+AreaKind = Literal["text", "number", "date", "table"]
+AREA_KINDS = ("text", "number", "date", "table")
 AreaSourceType = Literal["handwritten", "printed", "all"]
 AREA_SOURCE_TYPES = ("handwritten", "printed", "all")
 AREA_CHARACTERS = {

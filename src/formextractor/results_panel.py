@@ -1,6 +1,6 @@
 """Scrollable recognition results with edits shared by every export format."""
 
-from tkinter import ttk
+from tkinter import font, ttk
 
 from .areas import BatchResult, batch_headers, batch_text
 from .exports import delimited_text, export_rows
@@ -9,7 +9,7 @@ from .widgets import bind_clipboard_shortcuts
 
 
 class ResultsPanel(ttk.Frame):
-    def __init__(self, master, tr):
+    def __init__(self, master, tr, on_widths_changed=None):
         super().__init__(master)
         self.tr = tr
         self.result = None
@@ -17,6 +17,9 @@ class ResultsPanel(ttk.Frame):
         self.modified = False
         self.cell_editor = None
         self.edit_target = None
+        self.column_widths = {}
+        self.on_widths_changed = on_widths_changed
+        self._resize_start = {}
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(self, show="headings", selectmode="extended")
@@ -38,6 +41,32 @@ class ResultsPanel(ttk.Frame):
         self.tree.bind("<F2>", self._edit_selected)
         self.tree.bind("<Control-c>", self._copy)
         self.tree.bind("<Configure>", lambda event: self.finish_edit())
+        self.tree.bind("<ButtonPress-1>", self._start_resize, add=True)
+        self.tree.bind("<ButtonRelease-1>", self._finish_resize, add=True)
+
+    def restore_widths(self, widths):
+        self.column_widths = {
+            key: value for key, value in (widths.items() if isinstance(widths, dict) else [])
+            if isinstance(key, str) and type(value) is int and value >= 20
+        }
+        self._resize_start = {}
+
+    def _start_resize(self, event):
+        self._resize_start = (
+            {column: self.tree.column(column, "width") for column in self.tree["columns"]}
+            if self.tree.identify_region(event.x, event.y) == "separator" else {}
+        )
+
+    def _finish_resize(self, event):
+        changed = False
+        for column, original in self._resize_start.items():
+            width = self.tree.column(column, "width")
+            if width != original:
+                self.column_widths[column] = width
+                changed = True
+        self._resize_start = {}
+        if changed and self.on_widths_changed is not None:
+            self.on_widths_changed()
 
     def _scroll(self, command, *args):
         self.finish_edit()
@@ -67,8 +96,20 @@ class ResultsPanel(ttk.Frame):
         columns = tuple(f"column_{index}" for index in range(len(headers)))
         if self.tree.cget("columns") != columns:
             self.tree.configure(columns=columns)
-            for column in columns:
-                self.tree.column(column, width=180, minwidth=70, stretch=False)
+        style = ttk.Style(self.tree)
+        cell_font = font.Font(self.tree, font=style.lookup("Treeview", "font") or "TkDefaultFont")
+        heading_font = font.Font(
+            self.tree, font=style.lookup("Treeview.Heading", "font") or "TkHeadingFont"
+        )
+        for index, column in enumerate(columns):
+            width = self.column_widths.get(column)
+            if width is None:
+                width = max(
+                    [heading_font.measure(str(headers[index]))]
+                    + [cell_font.measure(line) for row in values if index < len(row)
+                       for line in str(row[index] if row[index] is not None else "").split("\n")]
+                ) + 20
+            self.tree.column(column, width=max(20, width), minwidth=20, stretch=False)
         for column, header in zip(columns, headers, strict=True):
             self.tree.heading(column, text=header)
         existing = set(self.tree.get_children())

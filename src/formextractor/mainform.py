@@ -17,6 +17,7 @@ from .areas import (
     BatchResult,
     BatchRow,
     load_area_definitions,
+    main_areas,
     matching_files,
     read_areas,
     save_area_definitions,
@@ -439,8 +440,12 @@ class MainForm:
         ttk.Label(right, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
         )
-        self.results_panel = ResultsPanel(right, self.tr)
-        self.results_panel.grid(row=1, column=0, sticky="nsew")
+        self.result_tabs = ttk.Notebook(right)
+        self.result_tabs.grid(row=1, column=0, sticky="nsew")
+        self.results_panel = ResultsPanel(self.result_tabs, self.tr, self._persist_settings)
+        self.result_tabs.add(self.results_panel, text=self.tr("main"))
+        self.table_panels = {}
+
         ttk.Label(right, text=self.tr("engine")).grid(row=2, column=0, sticky="w", pady=(8, 8))
         actions = ttk.Frame(right)
         actions.grid(row=3, column=0, sticky="ew", pady=(4, 0))
@@ -575,10 +580,16 @@ class MainForm:
             selected = self.area_editor.mode == mode and self.area_editor.kind == kind
             button.state(["pressed"] if selected else ["!pressed"])
         self.results_panel.enabled = self.result is not None and not busy
+        for panel in self.table_panels.values():
+            panel.enabled = not busy
 
     def _confirm_discard_edits(self) -> bool:
         self.results_panel.finish_edit()
-        if self.results_panel.modified:
+        for panel in self.table_panels.values():
+            panel.finish_edit()
+        if self.results_panel.modified or any(
+            panel.modified for panel in self.table_panels.values()
+        ):
             return messagebox.askyesno(self.tr("unsaved"), self.tr("discard"), parent=self.root)
         return True
 
@@ -634,6 +645,9 @@ class MainForm:
         self.source = source
         files = load_settings(self.preferences_path).get("files", {})
         template = files.get(source_key(source), {}) if isinstance(files, dict) else {}
+        self.results_panel.restore_widths(
+            template.get("result_column_widths") if isinstance(template, dict) else None
+        )
         self.area_editor.areas = (
             portable_areas if portable_areas is not None
             else read_areas(template.get("areas")) if isinstance(template, dict) else []
@@ -653,7 +667,7 @@ class MainForm:
         self.page_label.set(self.tr("page", number=page_number, count=count))
         self.result = None
         self.batch_sources = []
-        self.results_panel.show(None)
+        self._show_results(None)
         self.status.set(self.tr("areas_ready"))
         self._update_controls()
         self._draw_preview()
@@ -918,7 +932,7 @@ class MainForm:
                 else DocumentResult.model_validate_json(content)
             )
             self.result = result
-            self.results_panel.show(result)
+            self._show_results(result)
             self.status.set(
                 self.tr(
                     "batch_complete",
@@ -935,9 +949,22 @@ class MainForm:
             if self.poll_id is None:
                 self._finish_job()
 
+    def _show_results(self, result):
+        self.results_panel.show(result)
+        for panel in self.table_panels.values():
+            panel.destroy()
+        self.table_panels.clear()
+        if isinstance(result, BatchResult):
+            for name, table in result.tables.items():
+                panel = ResultsPanel(self.result_tabs, self.tr)
+                panel.show(table)
+                panel.enabled = True
+                self.result_tabs.add(panel, text=name)
+                self.table_panels[name] = panel
+
     def _display_batch_row(self, row: BatchRow) -> None:
         if not self._batch_started:
-            ordered = sorted(self.area_editor.areas, key=lambda area: area.number)
+            ordered = sorted(main_areas(self.area_editor.areas), key=lambda area: area.number)
             self.result = BatchResult(
                 source=str(self.source),
                 language=self.ocr_choices[self.ocr_language.get()],
@@ -993,6 +1020,10 @@ class MainForm:
         if self.result is None or self.source is None or self.job is not None:
             return
         self.results_panel.finish_edit()
+        panel = next((panel for panel in self.table_panels.values()
+                      if str(panel) == self.result_tabs.select()), self.results_panel)
+        for table_panel in self.table_panels.values():
+            table_panel.finish_edit()
         extension = output_format or ".txt"
         formats = {".txt": "text_files", ".json": "json_files", ".xlsx": "excel_files"}
         types = [(self.tr(formats[extension]), "*" + extension)]
@@ -1024,7 +1055,7 @@ class MainForm:
             if destination.suffix.lower() == ".json":
                 content = self.result.model_dump_json(indent=2) + "\n"
             elif destination.suffix.lower() in (".txt", ".xlsx"):
-                rows = self.results_panel.rows()
+                rows = panel.rows()
                 if destination.suffix.lower() == ".xlsx":
                     content = excel_content(rows)
                 else:
@@ -1040,7 +1071,7 @@ class MainForm:
         except Exception as exc:
             messagebox.showerror(self.tr("save_error"), self.tr.error(exc), parent=self.root)
             return
-        self.results_panel.modified = False
+        panel.modified = False
         self.status.set(self.tr("saved", name=destination.name))
 
     def show_settings(self) -> None:
@@ -1129,9 +1160,15 @@ class MainForm:
             files = load_settings(self.preferences_path).get("files", {})
             if not isinstance(files, dict):
                 files = {}
-            files[source_key(self.source)] = {
-                "areas": [area.model_dump() for area in self.area_editor.areas]
-            }
+            key = source_key(self.source)
+            template = files.get(key, {})
+            if not isinstance(template, dict):
+                template = {}
+            template.update({
+                "areas": [area.model_dump() for area in self.area_editor.areas],
+                "result_column_widths": dict(self.results_panel.column_widths),
+            })
+            files[key] = template
             changes["files"] = files
         try:
             update_settings(changes, self.preferences_path)

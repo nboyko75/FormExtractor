@@ -1,6 +1,6 @@
 """Preview interactions for drawing and deleting page-relative recognition areas."""
 
-from .areas import RecognitionArea
+from .areas import RecognitionArea, name_table_areas
 from .recognition_types import AREA_KINDS
 
 
@@ -26,6 +26,7 @@ class AreaEditor:
     def renumber(self) -> None:
         for number, area in enumerate(self.areas, start=1):
             area.number = number
+        name_table_areas(self.areas)
 
     def move(self, area, direction: int) -> None:
         if not self.enabled or direction not in (-1, 1):
@@ -148,7 +149,10 @@ class AreaEditor:
     def rectangle(self, number, x1, y1, x2, y2, *, kind="text", draft=False) -> None:
         left, top, width, height = self.image_box
         box = left + x1 * width, top + y1 * height, left + x2 * width, top + y2 * height
-        color = {"text": "#d00000", "number": "#1556b8", "date": "#16713b"}[kind]
+        color = {
+            "text": "#d00000", "number": "#1556b8",
+            "date": "#16713b", "table": "#8a32a8",
+        }[kind]
         self.canvas.create_rectangle(
             *box,
             outline=color,
@@ -172,7 +176,10 @@ class AreaEditor:
             return
         for area in self.areas:
             if area.page == self.page:
-                self.rectangle(area.number, area.x1, area.y1, area.x2, area.y2, kind=area.kind)
+                self.rectangle(
+                    area.name if area.name and area.name.startswith("Table") else area.number,
+                    area.x1, area.y1, area.x2, area.y2, kind=area.kind,
+                )
         if self.start is not None and self.end is not None:
             x1, x2 = sorted((self.start[0], self.end[0]))
             y1, y2 = sorted((self.start[1], self.end[1]))

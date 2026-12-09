@@ -50,6 +50,39 @@ class RecognitionArea(StrictModel):
         )
 
 
+def table_groups(areas, *, strict=True):
+    """Assign fields by full containment, rejecting ambiguous nested tables."""
+    areas = sorted(areas, key=lambda area: area.number)
+    tables = [area for area in areas if area.kind == "table"]
+    groups = {table.number: [] for table in tables}
+    for field in areas:
+        if field.kind == "table":
+            continue
+        owners = [table for table in tables if table.page == field.page
+                  and table.x1 <= field.x1 and field.x2 <= table.x2
+                  and table.y1 <= field.y1 and field.y2 <= table.y2]
+        if len(owners) > 1 and strict:
+            raise ExtractionError("A field must belong to only one table.")
+        if owners:
+            groups[owners[0].number].append(field)
+    return [(table, groups[table.number]) for table in tables]
+
+
+def main_areas(areas):
+    members = {field.number for _, fields in table_groups(areas) for field in fields}
+    return [area for area in areas if area.kind != "table" and area.number not in members]
+
+
+def name_table_areas(areas):
+    for area in areas:
+        if area.name and area.name.startswith("Table") and ".Area" in area.name:
+            area.name = None
+    for index, (table, fields) in enumerate(table_groups(areas, strict=False), 1):
+        table.name = f"Table{index}"
+        for column, field in enumerate(fields, 1):
+            field.name = f"Table{index}.Area{column}"
+
+
 class BatchRow(StrictModel):
     file: str
     values: list[str | None]
@@ -65,11 +98,12 @@ class BatchResult(StrictModel):
     areas: list[RecognitionArea]
     columns: list[int]
     rows: list[BatchRow]
+    tables: dict[str, "BatchResult"] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def rectangular(self) -> "BatchResult":
         numbers = sorted(area.number for area in self.areas)
-        if not numbers or len(set(numbers)) != len(numbers) or self.columns != numbers:
+        if len(set(numbers)) != len(numbers) or self.columns != numbers:
             raise ValueError("Columns must contain the unique area numbers in ascending order")
         if any(len(row.values) != len(numbers) for row in self.rows):
             raise ValueError("Every file row must contain one value per recognition area")
@@ -206,6 +240,99 @@ def recognize_batch(
         raise ExtractionError("Add at least one recognition area before recognizing.")
     if not sources:
         raise ExtractionError("No supported files match the file mask.")
+    groups = table_groups(areas)
+    if groups:
+        name_table_areas(areas)
+        regular = main_areas(areas)
+        expanded = list(regular)
+        mappings = []
+        next_number = max(area.number for area in areas) + 1
+        for table, fields in groups:
+            if not fields:
+                raise ExtractionError(
+                    f"{table.name}: define the first row areas before recognizing."
+                )
+            top = min(field.y1 for field in fields)
+            bottom = max(field.y2 for field in fields)
+            if max(field.y1 for field in fields) >= min(field.y2 for field in fields):
+                raise ExtractionError(f"{table.name}: all fields must describe the same first row.")
+            pitch = bottom - top
+            count = math.floor((table.y2 - bottom + 1e-9) / pitch) + 1
+            table_rows = []
+            for row_index in range(count):
+                numbers = []
+                for field in fields:
+                    repeated = field.model_copy(
+                        update={
+                            "number": next_number,
+                            "y1": field.y1 + row_index * pitch,
+                            "y2": min(table.y2, field.y2 + row_index * pitch),
+                        }
+                    )
+                    expanded.append(repeated)
+                    numbers.append(next_number)
+                    next_number += 1
+                table_rows.append(numbers)
+            mappings.append((table, fields, table_rows))
+
+        def publish(row):
+            if on_row is not None:
+                ordered_numbers = sorted(area.number for area in expanded)
+                values = dict(zip(ordered_numbers, row.values, strict=True))
+                on_row(
+                    row.model_copy(
+                        update={
+                            "values": [
+                                values[a.number] for a in sorted(regular, key=lambda a: a.number)
+                            ]
+                        }
+                    )
+                )
+
+        raw = recognize_batch(
+            source,
+            sources,
+            expanded,
+            mask,
+            language=language,
+            save_areas=save_areas,
+            layout=layout,
+            text_detector=text_detector,
+            on_file=on_file,
+            on_row=publish,
+        )
+        lookup = {number: index for index, number in enumerate(raw.columns)}
+        result = BatchResult(
+            source=source,
+            language=language,
+            file_mask=mask,
+            areas=sorted(regular, key=lambda a: a.number),
+            columns=sorted(a.number for a in regular),
+            rows=[],
+        )
+        result.rows = [
+            row.model_copy(update={"values": [row.values[lookup[n]] for n in result.columns]})
+            for row in raw.rows
+        ]
+        for table, fields, table_rows in mappings:
+            fields = sorted(fields, key=lambda a: a.number)
+            result.tables[table.name] = BatchResult(
+                source=source,
+                language=language,
+                file_mask=mask,
+                areas=fields,
+                columns=[field.number for field in fields],
+                rows=[
+                    BatchRow(
+                        file=row.file,
+                        values=[row.values[lookup[n]] for n in numbers],
+                        error=row.error,
+                    )
+                    for row in raw.rows
+                    for numbers in table_rows
+                ],
+            )
+        return result
     ordered = sorted(areas, key=lambda area: area.number)
     if len({area.number for area in ordered}) != len(ordered):
         raise ExtractionError("Recognition area numbers must be unique")

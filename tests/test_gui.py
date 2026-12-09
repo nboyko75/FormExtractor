@@ -358,6 +358,50 @@ def test_default_save_offers_all_formats(form, monkeypatch, image_path, result, 
     assert DocumentResult.model_validate_json(destination.read_text(encoding="utf-8")) == result
 
 
+def test_result_column_widths_fit_and_restore_per_template(form, image_path, tmp_path):
+    from tkinter import font, ttk
+
+    from formextractor.areas import BatchResult, BatchRow, source_key
+    from formextractor.settings import load_settings
+
+    form.load_document(image_path)
+    add_test_area(form)
+    form.area_editor.areas[0].name = "ID"
+    result = BatchResult(
+        source=str(image_path), language="en", file_mask="*",
+        areas=list(form.area_editor.areas), columns=[1],
+        rows=[BatchRow(file=str(image_path), values=["1"])],
+    )
+    panel = form.results_panel
+    panel.show(result)
+    compact = panel.tree.column("column_1", "width")
+    assert compact < 180
+    result.rows[0].values[0] = "A much longer recognized value than the initial value"
+    panel.show(result)
+    measured = font.Font(
+        panel.tree, font=ttk.Style(panel.tree).lookup("Treeview", "font") or "TkDefaultFont"
+    ).measure(result.rows[0].values[0])
+    assert panel.tree.column("column_1", "width") >= measured
+
+    panel._resize_start = {"column_1": panel.tree.column("column_1", "width")}
+    panel.tree.column("column_1", width=123)
+    panel._finish_resize(None)
+    saved = load_settings(form.preferences_path)["files"][source_key(image_path)]
+    assert saved["result_column_widths"] == {"column_1": 123}
+    panel.show(result)
+    assert panel.tree.column("column_1", "width") == 123
+
+    other = tmp_path / "other.png"
+    other.write_bytes(image_path.read_bytes())
+    form.load_document(other)
+    panel.show(result)
+    assert panel.tree.column("column_1", "width") >= measured
+    form.load_document(image_path)
+    panel.show(result)
+    assert panel.tree.column("column_1", "width") == 123
+    assert not form.test_errors
+
+
 def test_results_table_edits_cancel_copy_and_lock(form, image_path):
     from formextractor.areas import BatchResult, BatchRow
 
@@ -881,7 +925,7 @@ def test_source_actions_and_zoom_layout(form):
     )
     assert not form.zoom_in_button.cget("text")
     assert form.zoom_in_button.cget("image")
-    assert len(form.area_buttons) == 6
+    assert len(form.area_buttons) == 8
     for (kind, _), button in form.area_buttons.items():
         assert button.cget("image")
         assert button.master.cget("text") == form.tr(f"area_type_{kind}")
@@ -1626,3 +1670,22 @@ def test_area_results_display_before_completion_and_survive_stop(form, image_pat
     form._poll_job()
     assert form.result.rows == [row]
     assert "Second area" not in str(form.results_panel.rows())
+
+
+def test_table_results_tabs(form, image_path):
+    from formextractor.areas import BatchResult, BatchRow, RecognitionArea
+
+    field = RecognitionArea(number=2, page=1, name="Table1.Area1",
+                            x1=0.1, x2=0.4, y1=0.1, y2=0.3)
+    table = BatchResult(source=str(image_path), language="en", file_mask="*",
+                        areas=[field], columns=[2],
+                        rows=[BatchRow(file=str(image_path), values=["cell"])])
+    result = BatchResult(source=str(image_path), language="en", file_mask="*",
+                         areas=[], columns=[], rows=[], tables={"Table1": table})
+    form._show_results(result)
+    assert [form.result_tabs.tab(tab, "text") for tab in form.result_tabs.tabs()] == [
+        "Main", "Table1"]
+    assert form.table_panels["Table1"].rows()[1][1] == "cell"
+    assert list(form.area_buttons)[-2:] == [("table", "add"), ("table", "remove")]
+    form._show_results(None)
+    assert len(form.result_tabs.tabs()) == 1
