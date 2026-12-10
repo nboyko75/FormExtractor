@@ -69,8 +69,8 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 - **Number** areas restrict character decoding to digits, decimal points/commas,
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
   Select a single value per number/date area. These types use PP-OCRv5's text
-  recognizer with a restricted character set before decoding; text areas continue
-  to use PP-StructureV3 with the selected language. Before recognizing any selected
+  recognizer with a restricted character set before decoding. Printed-only text areas
+  use PP-StructureV3 with the selected language. Before recognizing any selected
   Text, Number, or Date area, long table/cell borders are removed from a copy of the
   matched crop. Its dimensions stay unchanged, and strokes crossing a rule are
   interpolated to avoid cutting off handwriting below the cell border.
@@ -82,6 +82,15 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   uses ink colour and character-shape regularity, not a trained handwriting
   classifier: faint writing, short values, unusual fonts, and overlapping black
   handwriting/print can remain ambiguous or be misclassified.
+- When a recognition job contains **Handwritten text** or **All types** areas,
+  it loads PaddleOCR-VL-0.9B once and reuses it for those Text fields. The model
+  downloads on first use (about 1.9 GB); later jobs use the Paddle model cache.
+  Printed-only jobs do not load it, and Number/Date fields retain their constrained
+  recognizers. This is a multilingual Paddle model, with the selected recognition
+  language passed in its instruction, not a separate handwriting checkpoint per language.
+  Model loading failures are reported instead of silently reverting to printed OCR.
+  Handwritten names still require review; loading this model does not guarantee
+  correct transcription of the supplied Haysyn name fields.
   Joined cursive with regular letter heights is also checked for ink density,
   so a straight baseline alone does not cause handwritten values to be removed.
   Uncertain text is preserved when another part of the area triggers handwriting
@@ -354,3 +363,20 @@ Tests use simulated Paddle predictions for integration checks; they do not measu
 The sample includes `Skoda Yeti`, `2011`, `102000 km`, `00123`, and a two-row condition table. Generated files are under the ignored `output/` directory.
 
 Reference: [PP-StructureV3 API and result format](https://github.com/PaddlePaddle/PaddleOCR/blob/v3.3.2/docs/version3.x/pipeline_usage/PP-StructureV3.en.md).
+
+### OCR engine selection
+
+The combobox at the top right of the recognition results panel selects
+**PaddleOCR-VL** (default) or **TrOCR**. The selection is saved between sessions
+and locked while recognition runs. PaddleOCR-VL retains the existing pipeline.
+TrOCR reads selected Text, Number and Date areas (including table cells), with
+the existing number/date validation. Paddle still handles form detection and alignment.
+
+TrOCR downloads its model on first use and reuses the Hugging Face cache:
+Ukrainian uses [Hukyl/trocr-large-rukopys-hw](https://huggingface.co/Hukyl/trocr-large-rukopys-hw),
+English uses `microsoft/trocr-base-handwritten`, and Russian uses
+`kazars24/trocr-base-handwritten-ru`. Other languages produce an explicit error.
+TrOCR uses PyTorch and Transformers, installed with the application dependencies.
+Crops are split at blank horizontal gaps into lines before recognition; touching
+lines and complex layouts may need smaller selected areas. Model availability
+does not guarantee accurate names; review handwritten results.

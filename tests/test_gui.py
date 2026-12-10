@@ -1790,3 +1790,20 @@ def test_table_results_tabs(form, image_path):
     assert list(form.area_buttons)[-2:] == [("table", "add"), ("table", "remove")]
     form._show_results(None)
     assert len(form.result_tabs.tabs()) == 1
+
+
+def test_engine_selector_default_persistence_and_job(form, image_path):
+    assert form.ocr_engine.get() == "PaddleOCR-VL"
+    assert tuple(form.ocr_engine_box["values"]) == ("PaddleOCR-VL", "TrOCR")
+    form.load_document(image_path)
+    form.area_editor.areas = [RecognitionArea(number=1, page=1, x1=0, y1=0, x2=1, y2=1)]
+    form.ocr_engine.set("TrOCR")
+    form._persist_settings()
+    from formextractor.settings import load_settings
+    assert load_settings(form.preferences_path)["ocr_engine"] == "TrOCR"
+    form.job_factory = FakeJob
+    form.recognize()
+    assert form.job.options["engine"] == "TrOCR"
+    assert str(form.ocr_engine_box["state"]) == "disabled"
+    form.stop_recognition()
+    assert str(form.ocr_engine_box["state"]) == "readonly"

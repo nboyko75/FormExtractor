@@ -9,9 +9,18 @@ from .pipeline import extract_document
 
 
 def recognize_worker(
-    source: str, messages, lang: str = "en", *, areas=None, sources=None, mask="*", save_areas=False
+    source: str, messages, lang: str = "en", *, areas=None, sources=None, mask="*",
+    save_areas=False,
+    engine="PaddleOCR-VL",
 ) -> None:
     try:
+        if engine not in ("PaddleOCR-VL", "TrOCR"):
+            raise ValueError(f"Unknown OCR engine: {engine}")
+        options = {}
+        if engine == "TrOCR":
+            from .trocr import TrOCRLayout
+
+            options["layout"] = TrOCRLayout(lang=lang)
         if areas is not None:
             result = recognize_batch(
                 source,
@@ -19,13 +28,14 @@ def recognize_worker(
                 [RecognitionArea.model_validate(area) for area in areas],
                 mask,
                 language=lang,
+                **options,
                 save_areas=save_areas,
                 on_file=lambda filename: messages.put(("progress", filename)),
                 on_row=lambda row: messages.put(("row_result", row.model_dump_json())),
             )
             messages.put(("batch_result", result.model_dump_json()))
             return
-        result = extract_document(source, layout=PaddleLayout(lang=lang))
+        result = extract_document(source, layout=options.get("layout") or PaddleLayout(lang=lang))
         messages.put(("result", result.model_dump_json()))
     except Exception as exc:
         messages.put(("error", str(exc)))
@@ -33,7 +43,9 @@ def recognize_worker(
 
 class RecognitionJob:
     def __init__(
-        self, source: str, *, lang: str = "en", areas=None, sources=None, mask="*", save_areas=False
+        self, source: str, *, lang: str = "en", areas=None, sources=None, mask="*",
+        save_areas=False,
+        engine="PaddleOCR-VL",
     ) -> None:
         context = multiprocessing.get_context("spawn")
         self.messages = context.Queue()
@@ -41,7 +53,8 @@ class RecognitionJob:
         self.process = context.Process(
             target=recognize_worker,
             args=(source, self.messages, lang),
-            kwargs={"areas": areas, "sources": sources, "mask": mask, "save_areas": save_areas},
+            kwargs={"areas": areas, "sources": sources, "mask": mask, "save_areas": save_areas,
+                    "engine": engine},
             daemon=True,
         )
 

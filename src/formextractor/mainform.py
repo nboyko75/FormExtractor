@@ -105,6 +105,10 @@ class MainForm:
             (label for label, code in self.ocr_choices.items() if code == language), "English (en)"
         )
         self.ocr_language = tk.StringVar(master=root, value=selected_language)
+        engine = self.preferences.get("ocr_engine", "PaddleOCR-VL")
+        self.ocr_engine = tk.StringVar(
+            master=root, value=engine if engine in ("PaddleOCR-VL", "TrOCR") else "PaddleOCR-VL"
+        )
         mask = self.preferences.get("file_mask", "*")
         self.file_mask = tk.StringVar(master=root, value=mask if isinstance(mask, str) else "*")
         self.include_subfolders = tk.BooleanVar(
@@ -437,16 +441,27 @@ class MainForm:
         self.right_panes.add(self.areas_panel, weight=1)
         right.columnconfigure(0, weight=1)
         right.rowconfigure(1, weight=1)
-        ttk.Label(right, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
+        result_header = ttk.Frame(right)
+        result_header.grid(row=0, column=0, sticky="ew")
+        result_header.columnconfigure(0, weight=1)
+        ttk.Label(result_header, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
         )
+        ttk.Label(result_header, text=self.tr("ocr_engine")).grid(
+            row=0, column=1, padx=(8, 6), pady=(0, 6)
+        )
+        self.ocr_engine_box = ttk.Combobox(
+            result_header, textvariable=self.ocr_engine, values=("PaddleOCR-VL", "TrOCR"),
+            state="readonly", width=17,
+        )
+        self.ocr_engine_box.grid(row=0, column=2, sticky="e", pady=(0, 6))
+        self.ocr_engine_box.bind("<<ComboboxSelected>>", self._schedule_preferences_save)
         self.result_tabs = ttk.Notebook(right)
         self.result_tabs.grid(row=1, column=0, sticky="nsew")
         self.results_panel = ResultsPanel(self.result_tabs, self.tr, self._persist_settings)
         self.result_tabs.add(self.results_panel, text=self.tr("main"))
         self.table_panels = {}
 
-        ttk.Label(right, text=self.tr("engine")).grid(row=2, column=0, sticky="w", pady=(8, 8))
         actions = ttk.Frame(right)
         actions.grid(row=3, column=0, sticky="ew", pady=(4, 0))
         self.recognize_button = ttk.Button(
@@ -554,6 +569,7 @@ class MainForm:
         )
         self.file_menu.entryconfigure(3, state="normal" if busy else "disabled")
         self.ocr_language_box.configure(state="disabled" if busy else "readonly")
+        self.ocr_engine_box.configure(state="disabled" if busy else "readonly")
         self.mask_entry.configure(state="disabled" if busy else "normal")
         self.area_editor.enabled = not busy
         self.areas_panel.update_controls()
@@ -885,6 +901,7 @@ class MainForm:
             self.job = self.job_factory(
                 str(self.source),
                 lang=self.ocr_choices[self.ocr_language.get()],
+                engine=self.ocr_engine.get(),
                 areas=[area.model_dump() for area in self.area_editor.areas],
                 sources=[str(source) for source in sources],
                 mask=self.file_mask.get(),
@@ -1137,6 +1154,7 @@ class MainForm:
                 "state": "zoomed" if self.root.state() == "zoomed" else "normal",
             },
             "ocr_language": self.ocr_choices.get(self.ocr_language.get(), "en"),
+            "ocr_engine": self.ocr_engine.get(),
             "file_mask": self.file_mask.get(),
             "recognition_folder": (
                 str(self.recognition_folder) if self.recognition_folder is not None else None

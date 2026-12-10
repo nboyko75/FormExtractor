@@ -53,6 +53,9 @@ rem Collect dynamically imported OCR modules, resources and package metadata.
     --collect-all paddle ^
     --collect-all paddleocr ^
     --collect-all paddlex ^
+    --collect-all transformers ^
+    --collect-all torch ^
+    --recursive-copy-metadata transformers ^
     --recursive-copy-metadata paddleocr ^
     --recursive-copy-metadata paddlex ^
     --recursive-copy-metadata paddlepaddle ^

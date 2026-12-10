@@ -168,12 +168,70 @@ class PaddleLayout:
         self.lang = lang
         self._pipeline = None
         self._value_recognizer = None
+        self._handwriting_recognizer = None
+
+    def prepare_areas(self, areas) -> None:
+        """Load the optional handwriting reader once, only for a qualifying job."""
+        if any(area.source_type in ("handwritten", "all") for area in areas):
+            self._load_handwriting_recognizer()
+
+    def _load_handwriting_recognizer(self):
+        if self._handwriting_recognizer is None:
+            _ensure_standard_streams()
+            _prepare_model_cache()
+            try:
+                from paddleocr import DocVLM
+
+                self._handwriting_recognizer = DocVLM(
+                    model_name="PaddleOCR-VL-0.9B", device=self.device,
+                )
+            except Exception as exc:
+                raise ExtractionError(
+                    f"Cannot load handwriting model for {self.lang}: {_exception_details(exc)}"
+                ) from exc
+        return self._handwriting_recognizer
+
+    def _analyze_handwriting(self, image: Image.Image, source_type: str) -> LayoutResult:
+        import numpy as np
+
+        from .ocr_languages import OCR_LANGUAGES
+
+        # The Paddle model is multilingual, rather than a separate checkpoint for
+        # each language. Supply the selected language on every request.
+        language = OCR_LANGUAGES.get(self.lang, self.lang)
+        selection = "handwritten text only" if source_type == "handwritten" else "all text"
+        query = f"OCR: Transcribe {selection} in {language} ({self.lang})."
+        pixels = np.asarray(image.convert("RGB")).copy()
+        if not np.any(pixels < 240):
+            return LayoutResult("", {"handwriting_model": "PaddleOCR-VL-0.9B"})
+        try:
+            # DocVLM takes RGB, unlike Paddle's ordinary text recognizer.
+            results = list(self._load_handwriting_recognizer().predict(
+                input={"image": pixels, "query": query},
+                max_new_tokens=512, use_cache=True,
+            ))
+            if len(results) != 1 or not isinstance(results[0].get("result"), str):
+                raise ExtractionError("Unexpected handwriting recognition output format")
+            text = results[0]["result"]
+            return LayoutResult(text, {
+                "handwriting_model": "PaddleOCR-VL-0.9B", "language": self.lang,
+                "source_type": source_type, "rec_text": text,
+            })
+        except ExtractionError:
+            raise
+        except Exception as exc:
+            raise ExtractionError(
+                f"Handwriting recognition failed: {_exception_details(exc)}"
+            ) from exc
 
     def analyze_area(
         self, image: Image.Image, *, kind: AreaKind = "text",
         original_image: Image.Image | None = None,
+        source_type: str = "printed",
     ) -> LayoutResult:
         """Recover selected text fields missed by layout detection or assembly."""
+        if kind == "text" and source_type in ("handwritten", "all"):
+            return self._analyze_handwriting(image, source_type)
         if kind == "number":
             from .field_images import field_image_variants
 

@@ -366,6 +366,9 @@ def recognize_batch(
                     break
     except Exception as exc:
         template_errors = {area.number: str(exc) for area in ordered}
+    prepare_areas = getattr(layout, "prepare_areas", None)
+    if templates and not template_errors and prepare_areas is not None:
+        prepare_areas(ordered)
     rows = []
     output_counts = (
         Counter(source_key(area_image_path(Path(name))) for name in sources) if save_areas else {}
@@ -413,8 +416,10 @@ def recognize_batch(
                                     if area.kind == "date" and isinstance(layout, PaddleLayout)
                                     else {}
                                 )
+                                if isinstance(layout, PaddleLayout):
+                                    options["source_type"] = area.source_type
                                 recognized = (
-                                    analyze_area(crop)
+                                    analyze_area(crop, **options)
                                     if area.kind == "text"
                                     else analyze_area(crop, kind=area.kind, **options)
                                 )
