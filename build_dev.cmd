@@ -1,5 +1,0 @@
-@echo off
-setlocal EnableExtensions DisableDelayedExpansion
-set ver=1.0.3.6
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0store\build_dev_msix.ps1" -ProjectRoot "%~dp0." -Version "%ver%"
-exit /b %errorlevel%
