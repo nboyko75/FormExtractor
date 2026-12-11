@@ -45,12 +45,18 @@ def test_repeated_rows_and_partial_last_row(image_path, no_text_detector):
     areas = [region(1, "table", y2=0.85),
              region(2, x2=0.4, y2=0.3), region(3, x1=0.5, y2=0.3)]
     progress = []
+    table_updates = []
     result = recognize_batch(str(image_path), [str(image_path)], areas, "*",
                              layout=ocr, text_detector=no_text_detector,
-                             on_row=progress.append)
+                             on_row=progress.append,
+                             on_table=lambda name, table: table_updates.append(
+                                 (ocr.calls, name, table)))
     assert result.columns == []
     assert all(row.values == [] for row in progress)
     assert [row.values for row in result.tables["Table1"].rows] == [
         ["1", "2"], ["3", "4"], ["5", "6"]]
+    assert table_updates[0][0:2] == (1, "Table1")
+    assert table_updates[0][2].rows[0].values == ["1", None]
+    assert table_updates[-1][2] == result.tables["Table1"]
     assert ocr.calls == 6
     assert BatchResult.model_validate_json(result.model_dump_json()) == result

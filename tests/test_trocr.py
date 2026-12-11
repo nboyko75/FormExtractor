@@ -40,7 +40,7 @@ def test_model_loading_reuse_and_inference(monkeypatch, language):
 
         def batch_decode(self, tokens, **kwargs):
             assert tokens == [1]
-            return ["123"]
+            return [reading]
 
     class Model:
         @classmethod
@@ -62,9 +62,9 @@ def test_model_loading_reuse_and_inference(monkeypatch, language):
     layout = TrOCRLayout(lang=language)
     layout.prepare_areas([1])
     with Image.new("RGB", (40, 30), "black") as image:
-        for kind in ("text", "number"):
-            assert layout.analyze_area(image, kind=kind).area_value(kind=kind) == "123"
-    assert len(calls) == 2
+        for kind, reading in (("text", "123"), ("number", "123"), ("date", "11.12.2026")):
+            assert layout.analyze_area(image, kind=kind).area_value(kind=kind) == reading
+    assert len(calls) == 3
     assert loads == [("processor", MODELS[language]), ("model", MODELS[language])]
 
 
@@ -80,11 +80,5 @@ def test_worker_routes_trocr(monkeypatch):
         return SimpleNamespace(model_dump_json=lambda: "result")
     monkeypatch.setattr("formextractor.jobs.recognize_batch", recognize)
     messages = Queue()
-    recognize_worker("scan.png", messages, "uk", areas=[], engine="TrOCR")
+    recognize_worker("scan.png", messages, "uk", areas=[])
     assert messages.get_nowait() == ("batch_result", "result")
-
-
-def test_worker_rejects_unknown_engine():
-    messages = Queue()
-    recognize_worker("scan.png", messages, engine="unknown")
-    assert messages.get_nowait() == ("error", "Unknown OCR engine: unknown")
