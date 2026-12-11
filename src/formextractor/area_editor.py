@@ -29,26 +29,39 @@ class AreaEditor:
         name_table_areas(self.areas)
 
     def move(self, area, direction: int) -> None:
+        self.move_many([area], direction)
+
+    def move_many(self, areas, direction: int) -> None:
         if not self.enabled or direction not in (-1, 1):
             return
-        index = next((i for i, item in enumerate(self.areas) if item is area), None)
-        if index is None or not 0 <= index + direction < len(self.areas):
-            return
-        self.areas[index], self.areas[index + direction] = (
-            self.areas[index + direction],
-            self.areas[index],
+        selected = {id(area) for area in areas}
+        indices = (
+            range(1, len(self.areas)) if direction == -1
+            else range(len(self.areas) - 2, -1, -1)
         )
+        moved = False
+        for index in indices:
+            neighbor = index + direction
+            if id(self.areas[index]) in selected and id(self.areas[neighbor]) not in selected:
+                self.areas[index], self.areas[neighbor] = self.areas[neighbor], self.areas[index]
+                moved = True
+        if not moved:
+            return
         self.renumber()
         self.render()
         self.changed()
 
     def remove(self, area) -> None:
+        self.remove_many([area])
+
+    def remove_many(self, areas) -> None:
         if not self.enabled:
             return
-        index = next((i for i, item in enumerate(self.areas) if item is area), None)
-        if index is None:
+        selected = {id(area) for area in areas}
+        remaining = [area for area in self.areas if id(area) not in selected]
+        if len(remaining) == len(self.areas):
             return
-        del self.areas[index]
+        self.areas[:] = remaining
         self.renumber()
         self.render()
         self.changed()

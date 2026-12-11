@@ -21,7 +21,7 @@ class AreasPanel(ttk.Frame):
         )
         self.tree = ttk.Treeview(
             self, columns=("number", "name", "kind", "source_type"),
-            show="headings", selectmode="browse", height=6
+            show="headings", selectmode="extended", height=6
         )
         for column, title, width in (
             ("number", "area_serial_number", 110),
@@ -65,11 +65,18 @@ class AreasPanel(ttk.Frame):
 
     def selected_area(self):
         selection = self.tree.selection()
-        return self.rows.get(selection[0]) if selection else None
+        focused = self.tree.focus()
+        row = focused if focused in selection else selection[0] if selection else None
+        return self.rows.get(row)
+
+    def selected_areas(self):
+        selected = set(self.tree.selection())
+        return [area for row, area in self.rows.items() if row in selected]
 
     def refresh(self):
         self.finish_edit(commit=False)
         selected = self.tree.selection()
+        focused = self.tree.focus()
         children = self.tree.get_children()
         if children:
             self.tree.delete(*children)
@@ -86,20 +93,22 @@ class AreasPanel(ttk.Frame):
                     self.tr(f"area_source_type_{area.source_type}"),
                 ),
             )
-        if selected and selected[0] in self.rows:
-            self.tree.selection_set(selected[0])
-            self.tree.focus(selected[0])
+        selected = [row for row in selected if row in self.rows]
+        if selected:
+            self.tree.selection_set(selected)
+            self.tree.focus(focused if focused in selected else selected[0])
         self.update_controls()
 
     def update_controls(self):
         if not self.area_editor.enabled:
             self.finish_edit(commit=False)
-        selected = self.selected_area()
-        index = next((i for i, area in enumerate(self.area_editor.areas) if area is selected), -1)
+        selected = {id(area) for area in self.selected_areas()}
+        flags = [id(area) in selected for area in self.area_editor.areas]
         for button, possible in (
-            (self.up_button, index > 0),
-            (self.down_button, 0 <= index < len(self.area_editor.areas) - 1),
-            (self.delete_button, index >= 0),
+            (self.up_button, any(flags[i] and not flags[i - 1] for i in range(1, len(flags)))),
+            (self.down_button, any(flags[i] and not flags[i + 1]
+                                   for i in range(len(flags) - 1))),
+            (self.delete_button, any(flags)),
         ):
             button.state(["!disabled"] if possible and self.area_editor.enabled else ["disabled"])
 
@@ -112,14 +121,12 @@ class AreasPanel(ttk.Frame):
         self.finish_edit()
         area = self.selected_area()
         if area is not None:
-            self.area_editor.move(area, direction)
+            self.area_editor.move_many(self.selected_areas(), direction)
             self.tree.see(str(id(area)))
 
     def delete(self):
         self.finish_edit(commit=False)
-        area = self.selected_area()
-        if area is not None:
-            self.area_editor.remove(area)
+        self.area_editor.remove_many(self.selected_areas())
 
     def _edit_clicked_cell(self, event):
         row = self.tree.identify_row(event.y)
@@ -131,9 +138,9 @@ class AreasPanel(ttk.Frame):
         return "break"
 
     def _edit_selected_name(self, event):
-        selection = self.tree.selection()
-        if selection:
-            self.begin_edit(selection[0], "name")
+        area = self.selected_area()
+        if area is not None:
+            self.begin_edit(str(id(area)), "name")
         return "break"
 
     def begin_edit(self, row, column):
