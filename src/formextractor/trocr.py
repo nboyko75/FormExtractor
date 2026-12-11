@@ -13,9 +13,51 @@ MODELS = {
 }
 
 
+def remove_clipped_line_fragments(image):
+    """Remove groups of tiny edge fragments beyond an otherwise complete line.
+
+    A selection can include the tops of letters from the following row. Unlike
+    punctuation, these fragments touch the image edge, are much shorter than
+    the main letters and extend well beyond the line's horizontal bounds.
+    Keep dots/accents, descenders, and isolated marks conservatively.
+    """
+    import cv2
+
+    pixels = np.array(image.convert("RGB"))
+    ink = (cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY) < 220).astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    components = stats[1:]
+    if not len(components):
+        return pixels
+    tallest = components[:, cv2.CC_STAT_HEIGHT].max()
+    body = components[components[:, cv2.CC_STAT_HEIGHT] >= max(8, tallest * .5)]
+    if len(body) < 3:
+        return pixels
+    # Only infer neighbouring-line fragments when the main letters share a row.
+    if body[:, 1].max() >= (body[:, 1] + body[:, 3]).min():
+        return pixels
+    height = float(np.median(body[:, 3]))
+    left = body[:, 0].min()
+    right = (body[:, 0] + body[:, 2]).max()
+    for edge in (0, image.height):
+        fragments = []
+        for index, (x, y, w, h, _) in enumerate(components, 1):
+            touches = y == 0 if edge == 0 else y + h == edge
+            outside = x + w < left - height or x > right + height
+            if touches and outside and h <= height * .25:
+                fragments.append((index, x, x + w))
+        if len(fragments) >= 2:
+            span = max(f[2] for f in fragments) - min(f[1] for f in fragments)
+            if span > height * 2:
+                pixels[np.isin(labels, [f[0] for f in fragments])] = 255
+    return pixels
+
+
 def line_crops(image):
     """Split at substantial blank row gaps and trim excess cell whitespace."""
-    rgb = image.convert("RGB")
+    from PIL import Image
+
+    rgb = Image.fromarray(remove_clipped_line_fragments(image))
     ink = np.asarray(rgb.convert("L")) < 220
     rows = np.flatnonzero(ink.any(axis=1))
     if not len(rows):
