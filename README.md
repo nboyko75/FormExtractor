@@ -380,3 +380,7 @@ TrOCR uses PyTorch and Transformers, installed with the application dependencies
 Crops are split at blank horizontal gaps into lines before recognition; touching
 lines and complex layouts may need smaller selected areas. Model availability
 does not guarantee accurate names; review handwritten results.
+Groups of tiny clipped fragments from a neighbouring row are removed before
+TrOCR line cropping when they touch the selection edge and extend well beyond
+the main text. Dots, accents, full-height letters and isolated marks are retained;
+recognized strings are not deduplicated or replaced with known names.
