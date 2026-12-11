@@ -19,9 +19,11 @@ from .areas import (
     load_area_definitions,
     main_areas,
     matching_files,
+    name_table_areas,
     read_areas,
     save_area_definitions,
     source_key,
+    table_groups,
 )
 from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
@@ -105,10 +107,6 @@ class MainForm:
             (label for label, code in self.ocr_choices.items() if code == language), "English (en)"
         )
         self.ocr_language = tk.StringVar(master=root, value=selected_language)
-        engine = self.preferences.get("ocr_engine", "PaddleOCR-VL")
-        self.ocr_engine = tk.StringVar(
-            master=root, value=engine if engine in ("PaddleOCR-VL", "TrOCR") else "PaddleOCR-VL"
-        )
         mask = self.preferences.get("file_mask", "*")
         self.file_mask = tk.StringVar(master=root, value=mask if isinstance(mask, str) else "*")
         self.include_subfolders = tk.BooleanVar(
@@ -447,15 +445,6 @@ class MainForm:
         ttk.Label(result_header, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
         )
-        ttk.Label(result_header, text=self.tr("ocr_engine")).grid(
-            row=0, column=1, padx=(8, 6), pady=(0, 6)
-        )
-        self.ocr_engine_box = ttk.Combobox(
-            result_header, textvariable=self.ocr_engine, values=("PaddleOCR-VL", "TrOCR"),
-            state="readonly", width=17,
-        )
-        self.ocr_engine_box.grid(row=0, column=2, sticky="e", pady=(0, 6))
-        self.ocr_engine_box.bind("<<ComboboxSelected>>", self._schedule_preferences_save)
         self.result_tabs = ttk.Notebook(right)
         self.result_tabs.grid(row=1, column=0, sticky="nsew")
         self.results_panel = ResultsPanel(self.result_tabs, self.tr, self._persist_settings)
@@ -569,7 +558,6 @@ class MainForm:
         )
         self.file_menu.entryconfigure(3, state="normal" if busy else "disabled")
         self.ocr_language_box.configure(state="disabled" if busy else "readonly")
-        self.ocr_engine_box.configure(state="disabled" if busy else "readonly")
         self.mask_entry.configure(state="disabled" if busy else "normal")
         self.area_editor.enabled = not busy
         self.areas_panel.update_controls()
@@ -901,13 +889,13 @@ class MainForm:
             self.job = self.job_factory(
                 str(self.source),
                 lang=self.ocr_choices[self.ocr_language.get()],
-                engine=self.ocr_engine.get(),
                 areas=[area.model_dump() for area in self.area_editor.areas],
                 sources=[str(source) for source in sources],
                 mask=self.file_mask.get(),
                 save_areas=self.save_areas.get(),
             )
             self.job.start()
+            self._start_batch_results()
         except Exception as exc:
             self._finish_job()
             messagebox.showerror(self.tr("start_error"), self.tr.error(exc), parent=self.root)
@@ -930,6 +918,18 @@ class MainForm:
                     self.poll_id = self.root.after(100, self._poll_job)
                     return
                 kind, content = message
+                if kind == "table_result":
+                    name, payload = content
+                    table = BatchResult.model_validate_json(payload)
+                    current = self.result.tables[name]
+                    files = {row.file for row in table.rows}
+                    current.rows = [
+                        row for row in current.rows if row.file not in files
+                    ] + table.rows
+                    self.table_panels[name].show(current)
+                    self.table_panels[name].enabled = False
+                    self.poll_id = self.root.after(1, self._poll_job)
+                    return
                 if kind == "row_result":
                     self._display_batch_row(BatchRow.model_validate_json(content))
                     # Let Tk paint each completed area before consuming more.
@@ -979,18 +979,30 @@ class MainForm:
                 self.result_tabs.add(panel, text=name)
                 self.table_panels[name] = panel
 
+    def _start_batch_results(self) -> None:
+        areas = [area.model_copy(deep=True) for area in self.area_editor.areas]
+        name_table_areas(areas)
+        ordered = sorted(main_areas(areas), key=lambda area: area.number)
+        self.result = BatchResult(
+            source=str(self.source),
+            language=self.ocr_choices[self.ocr_language.get()],
+            file_mask=self.file_mask.get(),
+            areas=ordered,
+            columns=[area.number for area in ordered],
+            rows=[],
+        )
+        for table, fields in table_groups(areas):
+            self.result.tables[table.name] = BatchResult(
+                source=self.result.source, language=self.result.language,
+                file_mask=self.result.file_mask, areas=fields,
+                columns=[field.number for field in fields], rows=[],
+            )
+        self._batch_started = True
+        self._show_results(self.result)
+
     def _display_batch_row(self, row: BatchRow) -> None:
         if not self._batch_started:
-            ordered = sorted(main_areas(self.area_editor.areas), key=lambda area: area.number)
-            self.result = BatchResult(
-                source=str(self.source),
-                language=self.ocr_choices[self.ocr_language.get()],
-                file_mask=self.file_mask.get(),
-                areas=[area.model_copy(deep=True) for area in ordered],
-                columns=[area.number for area in ordered],
-                rows=[],
-            )
-            self._batch_started = True
+            self._start_batch_results()
         for index, existing in enumerate(self.result.rows):
             if existing.file == row.file:
                 self.result.rows[index] = row
@@ -1154,7 +1166,6 @@ class MainForm:
                 "state": "zoomed" if self.root.state() == "zoomed" else "normal",
             },
             "ocr_language": self.ocr_choices.get(self.ocr_language.get(), "en"),
-            "ocr_engine": self.ocr_engine.get(),
             "file_mask": self.file_mask.get(),
             "recognition_folder": (
                 str(self.recognition_folder) if self.recognition_folder is not None else None
