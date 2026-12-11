@@ -19,9 +19,11 @@ from .areas import (
     load_area_definitions,
     main_areas,
     matching_files,
+    name_table_areas,
     read_areas,
     save_area_definitions,
     source_key,
+    table_groups,
 )
 from .areas_panel import AreasPanel
 from .dialogs import AboutForm, SettingsForm
@@ -893,6 +895,7 @@ class MainForm:
                 save_areas=self.save_areas.get(),
             )
             self.job.start()
+            self._start_batch_results()
         except Exception as exc:
             self._finish_job()
             messagebox.showerror(self.tr("start_error"), self.tr.error(exc), parent=self.root)
@@ -915,6 +918,18 @@ class MainForm:
                     self.poll_id = self.root.after(100, self._poll_job)
                     return
                 kind, content = message
+                if kind == "table_result":
+                    name, payload = content
+                    table = BatchResult.model_validate_json(payload)
+                    current = self.result.tables[name]
+                    files = {row.file for row in table.rows}
+                    current.rows = [
+                        row for row in current.rows if row.file not in files
+                    ] + table.rows
+                    self.table_panels[name].show(current)
+                    self.table_panels[name].enabled = False
+                    self.poll_id = self.root.after(1, self._poll_job)
+                    return
                 if kind == "row_result":
                     self._display_batch_row(BatchRow.model_validate_json(content))
                     # Let Tk paint each completed area before consuming more.
@@ -964,18 +979,30 @@ class MainForm:
                 self.result_tabs.add(panel, text=name)
                 self.table_panels[name] = panel
 
+    def _start_batch_results(self) -> None:
+        areas = [area.model_copy(deep=True) for area in self.area_editor.areas]
+        name_table_areas(areas)
+        ordered = sorted(main_areas(areas), key=lambda area: area.number)
+        self.result = BatchResult(
+            source=str(self.source),
+            language=self.ocr_choices[self.ocr_language.get()],
+            file_mask=self.file_mask.get(),
+            areas=ordered,
+            columns=[area.number for area in ordered],
+            rows=[],
+        )
+        for table, fields in table_groups(areas):
+            self.result.tables[table.name] = BatchResult(
+                source=self.result.source, language=self.result.language,
+                file_mask=self.result.file_mask, areas=fields,
+                columns=[field.number for field in fields], rows=[],
+            )
+        self._batch_started = True
+        self._show_results(self.result)
+
     def _display_batch_row(self, row: BatchRow) -> None:
         if not self._batch_started:
-            ordered = sorted(main_areas(self.area_editor.areas), key=lambda area: area.number)
-            self.result = BatchResult(
-                source=str(self.source),
-                language=self.ocr_choices[self.ocr_language.get()],
-                file_mask=self.file_mask.get(),
-                areas=[area.model_copy(deep=True) for area in ordered],
-                columns=[area.number for area in ordered],
-                rows=[],
-            )
-            self._batch_started = True
+            self._start_batch_results()
         for index, existing in enumerate(self.result.rows):
             if existing.file == row.file:
                 self.result.rows[index] = row

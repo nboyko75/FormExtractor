@@ -25,6 +25,9 @@ def recognize_worker(
                 save_areas=save_areas,
                 on_file=lambda filename: messages.put(("progress", filename)),
                 on_row=lambda row: messages.put(("row_result", row.model_dump_json())),
+                on_table=lambda name, table: messages.put(
+                    ("table_result", (name, table.model_dump_json()))
+                ),
             )
             messages.put(("batch_result", result.model_dump_json()))
             return

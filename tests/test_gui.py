@@ -1854,3 +1854,39 @@ def test_fixed_recognizer_has_no_engine_selector(form, image_path):
     form.recognize()
     assert "engine" not in form.job.options
     form.stop_recognition()
+
+
+def test_table_results_stream_and_survive_stop(form, image_path):
+    from formextractor.areas import BatchRow
+
+    form.load_document(image_path)
+    form.area_editor.areas = [
+        RecognitionArea(number=1, page=1, kind="table", x1=0, y1=0, x2=1, y2=1),
+        RecognitionArea(number=2, page=1, x1=0.1, y1=0.1, x2=0.4, y2=0.3),
+    ]
+    form.job_factory = FakeJob
+    form.recognize()
+    panel = form.table_panels["Table1"]
+    assert not panel.enabled
+    assert form.result.tables["Table1"].rows == []
+    form.result_tabs.select(panel)
+    table = form.result.tables["Table1"].model_copy(deep=True)
+    for filename, value in ((str(image_path), "First"), (str(image_path), "Updated"),
+                            ("second.png", "Second file")):
+        table.rows = [BatchRow(file=filename, values=[value])]
+        form.job.message = ("table_result", ("Table1", table.model_dump_json()))
+        form.root.after_cancel(form.poll_id)
+        form._poll_job()
+        assert form.job is not None
+        assert form.table_panels["Table1"] is panel
+        assert form.result_tabs.select() == str(panel)
+        assert value in str(panel.rows())
+    assert len(form.result.tables["Table1"].rows) == 2
+    form.stop_recognition()
+    assert panel.enabled
+    assert "Updated" in str(panel.rows())
+    assert "Second file" in str(panel.rows())
+    form.recognize()
+    assert form.result.tables["Table1"].rows == []
+    assert "Updated" not in str(form.table_panels["Table1"].rows())
+    assert not form.test_errors

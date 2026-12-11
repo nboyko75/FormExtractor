@@ -234,6 +234,7 @@ def recognize_batch(
     text_detector=None,
     on_file: Callable[[str], None] | None = None,
     on_row: Callable[[BatchRow], None] | None = None,
+    on_table: Callable[[str, BatchResult], None] | None = None,
 ) -> BatchResult:
     """Locate, orient, and recognize each template area, publishing partial rows."""
     if not areas:
@@ -276,9 +277,17 @@ def recognize_batch(
             mappings.append((table, fields, table_rows))
 
         def publish(row):
+            ordered_numbers = sorted(area.number for area in expanded)
+            values = dict(zip(ordered_numbers, row.values, strict=True))
+            if on_table is not None:
+                for table, fields, table_rows in mappings:
+                    on_table(table.name, BatchResult(
+                        source=source, language=language, file_mask=mask,
+                        areas=fields, columns=[field.number for field in fields],
+                        rows=[BatchRow(file=row.file, values=[values[n] for n in numbers],
+                                       error=row.error) for numbers in table_rows],
+                    ))
             if on_row is not None:
-                ordered_numbers = sorted(area.number for area in expanded)
-                values = dict(zip(ordered_numbers, row.values, strict=True))
                 on_row(
                     row.model_copy(
                         update={
