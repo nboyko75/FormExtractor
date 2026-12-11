@@ -85,7 +85,7 @@ class TrOCRLayout:
         if self.lang not in MODELS:
             raise ExtractionError(
                 f"TrOCR supports English, Ukrainian and Russian; selected language: {self.lang}. "
-                "Choose PaddleOCR-VL for other languages."
+                "Select English, Ukrainian or Russian for recognition."
             )
         if self._model is None:
             try:

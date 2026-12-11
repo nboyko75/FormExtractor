@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from formextractor.areas import BatchResult, BatchRow, RecognitionArea
 from formextractor.jobs import RecognitionJob, recognize_worker
+from formextractor.trocr import TrOCRLayout
 
 
 def test_spawned_worker_returns_input_error_and_closes(tmp_path):
@@ -135,7 +136,8 @@ def test_worker_streams_partial_rows_before_batch_completion(monkeypatch):
     )
     row = BatchRow(file="scan.png", values=["Recognized area"])
 
-    def recognize(source, sources, areas, mask, *, language, save_areas, on_file, on_row):
+    def recognize(source, sources, areas, mask, *, language, layout, save_areas, on_file, on_row):
+        assert isinstance(layout, TrOCRLayout)
         assert save_areas is True
         assert areas[0].source_type == "printed"
         on_file(sources[0])

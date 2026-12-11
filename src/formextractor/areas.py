@@ -337,7 +337,9 @@ def recognize_batch(
     if len({area.number for area in ordered}) != len(ordered):
         raise ExtractionError("Recognition area numbers must be unique")
     if layout is None:
-        layout = PaddleLayout(lang=language)
+        from .trocr import TrOCRLayout
+
+        layout = TrOCRLayout(lang=language)
     analyze_area = getattr(layout, "analyze_area", layout.analyze)
     if text_detector is None:
         text_detector = PaddleTextDetector()
