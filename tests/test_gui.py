@@ -1233,6 +1233,57 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     ]
 
 
+@pytest.mark.parametrize("selected_indices", [(1, 2), (1, 3), (0, 1, 3)])
+def test_areas_multi_selection_moves_and_deletes(form, image_path, selected_indices):
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(image_path)
+    for _ in range(5):
+        draw_area(form)
+    panel = form.areas_panel
+    original = list(form.area_editor.areas)
+    rows = [str(id(original[i])) for i in selected_indices]
+    panel.tree.selection_set(rows)
+    panel.tree.focus(rows[-1])
+    form.root.update()
+    assert str(panel.tree.cget("selectmode")) == "extended"
+    panel.up_button.invoke()
+    expected_orders = {
+        (1, 2): [1, 2, 0, 3, 4],
+        (1, 3): [1, 0, 3, 2, 4],
+        (0, 1, 3): [0, 1, 3, 2, 4],
+    }
+    assert form.area_editor.areas == [original[i] for i in expected_orders[selected_indices]]
+    assert set(panel.tree.selection()) == set(rows)
+    assert panel.tree.focus() == rows[-1]
+    panel.down_button.invoke()
+    expected_down = [2, 0, 1, 3, 4] if selected_indices == (0, 1, 3) else list(range(5))
+    assert form.area_editor.areas == [original[i] for i in expected_down]
+    assert set(panel.tree.selection()) == set(rows)
+    panel.delete_button.invoke()
+    remaining = [original[i] for i in range(5) if i not in selected_indices]
+    assert form.area_editor.areas == remaining
+    assert [area.number for area in remaining] == list(range(1, len(remaining) + 1))
+    assert not panel.tree.selection()
+    form.load_document(image_path)
+    assert [area.model_dump() for area in form.area_editor.areas] == [
+        area.model_dump() for area in remaining
+    ]
+    panel.tree.selection_set(panel.tree.get_children())
+    form.root.update()
+    assert panel.up_button.instate(["disabled"])
+    assert panel.down_button.instate(["disabled"])
+    form.area_editor.enabled = False
+    panel.update_controls()
+    panel.move(1)
+    panel.delete()
+    assert len(form.area_editor.areas) == len(remaining)
+    form.area_editor.enabled = True
+    panel.update_controls()
+    panel.delete_button.invoke()
+    assert not form.area_editor.areas
+
+
 @pytest.mark.parametrize("source_index, source_type", [(1, "printed"), (2, "all")])
 def test_source_type_edit_cancels_and_commits_to_recognition_job(
     form, image_path, source_index, source_type
