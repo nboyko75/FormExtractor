@@ -346,12 +346,12 @@ def recognize_batch(
     if len({area.number for area in ordered}) != len(ordered):
         raise ExtractionError("Recognition area numbers must be unique")
     if layout is None:
-        from .trocr import TrOCRLayout
+        from .recognition import FieldRecognizer
 
-        layout = TrOCRLayout(lang=language)
+        layout = FieldRecognizer(lang=language)
     analyze_area = getattr(layout, "analyze_area", layout.analyze)
     if text_detector is None:
-        text_detector = PaddleTextDetector()
+        text_detector = getattr(layout, "text_detector", None) or PaddleTextDetector()
     detect_regions = getattr(text_detector, "detect_regions", text_detector.detect)
     required_pages = {area.page for area in ordered}
     templates = {}

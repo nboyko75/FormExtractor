@@ -1,7 +1,24 @@
 # FormExtractor
 
 FormExtractor app is the recognition tool to quick import data from scanned forms.
-FormExtractor recognizes text in scanned PDFs and images using **PaddleOCR PP-StructureV3**, running locally on CPU by default. It includes a desktop form, a command-line interface, and a Python API. Recognition does not use Ollama or a language-model server.
+FormExtractor recognizes selected fields locally using **PaddleOCR for printed text,
+numbers and dates**, and **TrOCR for handwritten text**. The desktop keeps its OCR
+worker and models loaded between jobs; switching recognition language replaces the
+cached engine. Printed text uses direct line recognition, without document layout
+or table analysis. Compatible lines within a field are recognized in batches of up
+to eight. Full-page CLI recognition still uses PP-StructureV3. CPU is the default.
+
+Select the correct **Source type** for each field. A field marked Handwritten text
+uses TrOCR even if its contents are actually printed. New and older unclassified
+areas currently default to Handwritten text. TrOCR supports English, Ukrainian
+and Russian; printed fields retain PaddleOCR's language catalog.
+
+To accelerate handwriting with an installed CUDA-enabled PyTorch runtime, set
+`FORMEXTRACTOR_HANDWRITING_DEVICE=cuda:0` before launching the app. PaddleOCR stays
+on CPU, so this does not require installing a second GPU runtime. An unavailable
+CUDA device produces an error rather than silently changing the selected device.
+Stopping recognition terminates the worker immediately; the next job reloads models.
+Closing the application releases the cached worker and models.
 
 ## Installation
 
@@ -70,7 +87,7 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
   Select a single value per number/date area. These types use PP-OCRv5's text
   recognizer with a restricted character set before decoding. Printed-only text areas
-  use PP-StructureV3 with the selected language. Before recognizing any selected
+  use direct PaddleOCR line recognition with the selected language. Before recognizing any selected
   Text, Number, or Date area, long table/cell borders are removed from a copy of the
   matched crop. Its dimensions stay unchanged, and strokes crossing a rule are
   interpolated to avoid cutting off handwriting below the cell border.
@@ -82,27 +99,20 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   uses ink colour and character-shape regularity, not a trained handwriting
   classifier: faint writing, short values, unusual fonts, and overlapping black
   handwriting/print can remain ambiguous or be misclassified.
-- When a recognition job contains **Handwritten text** or **All types** areas,
-  it loads PaddleOCR-VL-0.9B once and reuses it for those Text fields. The model
-  downloads on first use (about 1.9 GB); later jobs use the Paddle model cache.
-  Printed-only jobs do not load it, and Number/Date fields retain their constrained
-  recognizers. This is a multilingual Paddle model, with the selected recognition
-  language passed in its instruction, not a separate handwriting checkpoint per language.
+- When a recognition job contains **Handwritten text** or **All types** Text areas,
+  it loads the selected language's TrOCR handwriting model once and reuses it.
+  Models download on first use; subsequent runs use the Hugging Face cache.
+  Printed-only and Number/Date jobs do not load the handwriting model.
   Model loading failures are reported instead of silently reverting to printed OCR.
-  Handwritten names still require review; loading this model does not guarantee
-  correct transcription of the supplied Haysyn name fields.
+  Handwritten names still require review. The older PaddleLayout API remains
+  available separately, including its optional PaddleOCR-VL handwriting path.
   Joined cursive with regular letter heights is also checked for ink density,
   so a straight baseline alone does not cause handwritten values to be removed.
   Uncertain text is preserved when another part of the area triggers handwriting
   selection, but does not trigger selection itself.
-  If a selected text area is empty,
-  narrow single-line fields are retried directly with the same language's recognizer
-  after removing edge rules and adding margins. Grayscale and binary readings must
-  agree (ignoring case), both scoring at least 0.80. Full-page recognition retains
-  the original layout; difficult handwriting can still remain unreadable.
-  If layout analysis fails with an empty bounding-box list for a selected Text area,
-  the same filtered crop is retried through the loaded OCR pipeline, using the
-  selected language and existing recognition thresholds without layout assembly.
+  Field text recognition splits lines at blank row gaps and trims excess whitespace.
+  Difficult handwriting can still remain unreadable; the desktop does not run
+  document layout or table recognition on individual Text fields.
   Dates are formatted as
   `DD.MM.YYYY`, removing extra punctuation and year suffixes such as `р.`.
   If restricted decoding produces an empty, invalid or ambiguous date, the same crop is retried with
@@ -364,18 +374,17 @@ The sample includes `Skoda Yeti`, `2011`, `102000 km`, `00123`, and a two-row co
 
 Reference: [PP-StructureV3 API and result format](https://github.com/PaddlePaddle/PaddleOCR/blob/v3.3.2/docs/version3.x/pipeline_usage/PP-StructureV3.en.md).
 
-### OCR engine selection
+### Field OCR and benchmarking
 
-The combobox at the top right of the recognition results panel selects
-**PaddleOCR-VL** (default) or **TrOCR**. The selection is saved between sessions
-and locked while recognition runs. PaddleOCR-VL retains the existing pipeline.
-TrOCR reads selected Text, Number and Date areas (including table cells), with
-the existing number/date validation. Paddle still handles form detection and alignment.
+The desktop chooses the recognizer from each area's Source type and Type.
+Printed Text uses PaddleOCR; Handwritten/All types Text uses TrOCR. Number and
+Date fields use constrained PaddleOCR decoding and validation. Paddle's detector
+still supports form alignment and is reused along with the recognizers.
 
 TrOCR downloads its model on first use and reuses the Hugging Face cache:
 Ukrainian uses [Hukyl/trocr-large-rukopys-hw](https://huggingface.co/Hukyl/trocr-large-rukopys-hw),
 English uses `microsoft/trocr-base-handwritten`, and Russian uses
-`kazars24/trocr-base-handwritten-ru`. Other languages produce an explicit error.
+`kazars24/trocr-base-handwritten-ru`. Other handwriting languages produce an explicit error.
 TrOCR uses PyTorch and Transformers, installed with the application dependencies.
 Crops are split at blank horizontal gaps into lines before recognition; touching
 lines and complex layouts may need smaller selected areas. Model availability
@@ -384,3 +393,30 @@ Groups of tiny clipped fragments from a neighbouring row are removed before
 TrOCR line cropping when they touch the selection edge and extend well beyond
 the main text. Dots, accents, full-height letters and isolated marks are retained;
 recognized strings are not deduplicated or replaced with known names.
+
+For measurements, create a JSON manifest of representative field crops with verified
+transcriptions. Image paths are relative to the manifest:
+
+```json
+[
+  {"image": "printed.png", "language": "en", "source_type": "printed",
+   "kind": "text", "expected": "Sample text"},
+  {"image": "date.png", "language": "uk", "source_type": "handwritten",
+   "kind": "date", "expected": "12.12.2026"}
+]
+```
+
+```powershell
+$env:PYTHONPATH = 'src'
+.\.venv\Scripts\python.exe -m formextractor.benchmark manifest.json --output optimized.json
+.\.venv\Scripts\python.exe -m formextractor.benchmark manifest.json --engine trocr --output baseline.json
+```
+
+The benchmark compares original crops with border removal, records each prediction,
+error and duration, and reports exact field accuracy plus warm median inference time.
+The first pass includes model initialization; subsequent passes reuse models.
+The original variant runs first, so first-pass variant times are not directly
+comparable. Increase `--repeats` for steadier warm measurements. These field timings
+exclude page rendering, alignment and UI work; use the same forms and hardware for
+end-to-end comparisons with Foxit. Add representative names, dates, numbers and
+printed text rather than treating synthetic samples as an accuracy guarantee.

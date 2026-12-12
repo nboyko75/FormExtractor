@@ -76,8 +76,10 @@ def line_crops(image):
 
 
 class TrOCRLayout:
-    def __init__(self, *, lang="en"):
+    def __init__(self, *, lang="en", device="cpu", batch_size=8):
         self.lang = lang
+        self.device = device
+        self.batch_size = max(1, batch_size)
         self._model = None
         self._processor = None
 
@@ -89,11 +91,18 @@ class TrOCRLayout:
             )
         if self._model is None:
             try:
+                if self.device != "cpu":
+                    import torch
+
+                    if not torch.cuda.is_available():
+                        raise ExtractionError("CUDA was requested but PyTorch CUDA is unavailable")
                 from transformers import TrOCRProcessor, VisionEncoderDecoderModel
 
                 name = MODELS[self.lang]
                 processor = TrOCRProcessor.from_pretrained(name)
                 model = VisionEncoderDecoderModel.from_pretrained(name).eval()
+                if self.device != "cpu":
+                    model = model.to(self.device)
                 self._processor, self._model = processor, model
             except Exception as exc:
                 raise ExtractionError(f"Cannot load TrOCR model for {self.lang}: {exc}") from exc
@@ -104,24 +113,32 @@ class TrOCRLayout:
 
     def analyze_area(self, image, *, kind="text"):
         readings = []
+        lines = []
         try:
-            for line in line_crops(image):
-                try:
-                    self._load()
-                    import torch
+            lines = list(line_crops(image))
+            for offset in range(0, len(lines), self.batch_size):
+                self._load()
+                import torch
 
-                    pixels = self._processor(images=line, return_tensors="pt").pixel_values
-                    with torch.inference_mode():
-                        tokens = self._model.generate(pixels, max_new_tokens=128)
-                    readings.append(self._processor.batch_decode(
-                        tokens, skip_special_tokens=True
-                    )[0].strip())
-                finally:
-                    line.close()
+                batch = lines[offset:offset + self.batch_size]
+                pixels = self._processor(
+                    images=batch[0] if len(batch) == 1 else batch, return_tensors="pt"
+                ).pixel_values
+                if self.device != "cpu":
+                    pixels = pixels.to(self.device)
+                with torch.inference_mode():
+                    tokens = self._model.generate(pixels, max_new_tokens=128)
+                decoded = self._processor.batch_decode(tokens, skip_special_tokens=True)
+                if len(decoded) != len(batch):
+                    raise ExtractionError("TrOCR returned an unexpected number of lines")
+                readings.extend(text.strip() for text in decoded)
         except ExtractionError:
             raise
         except Exception as exc:
             raise ExtractionError(f"TrOCR recognition failed: {exc}") from exc
+        finally:
+            for line in lines:
+                line.close()
         return LayoutResult("\n".join(readings), {
             "engine": "TrOCR", "model": MODELS.get(self.lang), "language": self.lang,
         })

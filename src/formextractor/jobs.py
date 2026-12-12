@@ -5,15 +5,16 @@ from queue import Empty
 
 from .areas import RecognitionArea, recognize_batch
 from .pipeline import extract_document
-from .trocr import TrOCRLayout
+from .recognition import FieldRecognizer
 
 
 def recognize_worker(
     source: str, messages, lang: str = "en", *, areas=None, sources=None, mask="*",
-    save_areas=False,
+    save_areas=False, layout=None,
 ) -> None:
     try:
-        layout = TrOCRLayout(lang=lang)
+        if layout is None:
+            layout = FieldRecognizer(lang=lang)
         if areas is not None:
             result = recognize_batch(
                 source,
@@ -35,6 +36,107 @@ def recognize_worker(
         messages.put(("result", result.model_dump_json()))
     except Exception as exc:
         messages.put(("error", str(exc)))
+
+
+def session_worker(requests, messages):
+    """Retain one language's models; changing language releases the old engine."""
+    layout = None
+    while True:
+        request = requests.get()
+        if request is None:
+            return
+        try:
+            language = request.get("lang", "en")
+            if layout is None or layout.lang != language:
+                layout = None
+                layout = FieldRecognizer(lang=language)
+            recognize_worker(messages=messages, layout=layout, **request)
+        except Exception as exc:
+            messages.put(("error", str(exc)))
+
+
+class RecognitionSession:
+    """One reusable OCR process owned by a desktop window."""
+
+    def __init__(self):
+        self.process = None
+        self.requests = None
+        self.messages = None
+        self.active = False
+
+    def __call__(self, source, **options):
+        return SessionJob(self, {"source": source, **options})
+
+    def submit(self, request):
+        if self.active:
+            raise RuntimeError("A recognition job is already running")
+        if self.process is None or not self.process.is_alive():
+            self.close()
+            context = multiprocessing.get_context("spawn")
+            self.requests, self.messages = context.Queue(), context.Queue()
+            self.process = context.Process(
+                target=session_worker, args=(self.requests, self.messages), daemon=True,
+            )
+            self.process.start()
+        self.active = True
+        self.requests.put(request)
+
+    def close(self):
+        if self.process is not None:
+            if self.process.pid is not None:
+                if self.process.is_alive():
+                    self.process.terminate()
+                self.process.join(timeout=1)
+                if self.process.is_alive():
+                    self.process.kill()
+                    self.process.join(timeout=1)
+            self.process.close()
+            self.process = None
+        for channel in (self.requests, self.messages):
+            if channel is not None:
+                channel.cancel_join_thread()
+                channel.close()
+        self.requests = self.messages = None
+        self.active = False
+
+
+class SessionJob:
+    def __init__(self, session, request):
+        self.session, self.request = session, request
+        self.done = False
+        self.started = False
+        self.closed = False
+
+    def start(self):
+        self.session.submit(self.request)
+        self.started = True
+
+    def poll(self):
+        if self.done or self.closed:
+            return None
+        try:
+            message = self.session.messages.get_nowait()
+        except Empty:
+            if not self.session.process.is_alive():
+                message = ("error", "Recognition worker stopped unexpectedly")
+            else:
+                return None
+        if message[0] in ("result", "batch_result", "error"):
+            self.done = True
+            self.session.active = False
+        return message
+
+    def stop(self):
+        if not self.closed:
+            self.session.close()
+            self.closed = True
+
+    def close(self):
+        if self.closed:
+            return
+        if self.started and not self.done:
+            self.session.close()
+        self.closed = True
 
 
 class RecognitionJob:

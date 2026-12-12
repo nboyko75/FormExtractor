@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 
 from formextractor.errors import ExtractionError
 from formextractor.jobs import recognize_worker
+from formextractor.recognition import FieldRecognizer
 from formextractor.trocr import MODELS, TrOCRLayout, line_crops
 
 
@@ -73,9 +74,9 @@ def test_unsupported_language():
         TrOCRLayout(lang="de").prepare_areas([1])
 
 
-def test_worker_routes_trocr(monkeypatch):
+def test_worker_routes_field_recognizer(monkeypatch):
     def recognize(*args, **kwargs):
-        assert isinstance(kwargs["layout"], TrOCRLayout)
+        assert isinstance(kwargs["layout"], FieldRecognizer)
         assert kwargs["layout"].lang == "uk"
         return SimpleNamespace(model_dump_json=lambda: "result")
     monkeypatch.setattr("formextractor.jobs.recognize_batch", recognize)

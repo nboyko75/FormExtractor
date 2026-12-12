@@ -30,7 +30,7 @@ from .dialogs import AboutForm, SettingsForm
 from .documents import iter_pages
 from .errors import ExtractionError
 from .exports import export_contents
-from .jobs import RecognitionJob
+from .jobs import RecognitionJob, RecognitionSession
 from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
 from .output import validate_output_path, write_output
@@ -75,7 +75,8 @@ class MainForm:
         self, root: tk.Tk, *, job_factory=RecognitionJob, preferences_path: Path | None = None
     ) -> None:
         self.root = root
-        self.job_factory = job_factory
+        self.recognition_session = RecognitionSession() if job_factory is RecognitionJob else None
+        self.job_factory = self.recognition_session or job_factory
         self.preferences_path = preferences_path
         self.preferences = load_settings(preferences_path)
         self.tr = Translator(load_language(preferences_path))
@@ -1233,6 +1234,8 @@ class MainForm:
             if callback is not None:
                 self.root.after_cancel(callback)
         self._finish_job()
+        if self.recognition_session is not None:
+            self.recognition_session.close()
         if self.preview is not None:
             self.preview.close()
         if self.preview_base is not None:
