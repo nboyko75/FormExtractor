@@ -254,12 +254,13 @@ class PaddleLayout:
                 readings.append((name, reading))
             if len(readings) == 2 and readings[0][1].markdown == readings[1][1].markdown:
                 result = readings[0][1]
-                return LayoutResult(result.markdown, {
+                agreed = LayoutResult(result.markdown, {
                     **result.data,
                     "number_readings": [
                         {"preprocessing": name, **reading.data} for name, reading in readings
                     ],
                 })
+                return self._check_number_decimal(image, agreed)
         try:
             result = (
                 self._analyze_value(image, kind, fallback_image=original_image)
@@ -278,6 +279,8 @@ class PaddleLayout:
             ):
                 raise
             result = self._analyze_area_without_layout(image, exc)
+        if kind == "number":
+            return self._check_number_decimal(image, result)
         if kind != "text" or result.area_value():
             return result
         from .field_images import text_line_variants
@@ -393,6 +396,41 @@ class PaddleLayout:
             raise
         except Exception as exc:
             raise ExtractionError(f"PaddleOCR failed: {_exception_details(exc)}") from exc
+
+    def _check_number_decimal(self, image: Image.Image, result: LayoutResult) -> LayoutResult:
+        """Do not silently accept an integer when the crop contains a decimal mark."""
+        from .number_images import decimal_mark_variants
+
+        raw = result.data.get("rec_text", result.markdown)
+        if not raw or any(mark in raw for mark in (".", ",")):
+            return result
+        variants = decimal_mark_variants(image)
+        if len(variants) != 2:
+            return result
+        readings = []
+        for name, pixels in variants:
+            with Image.fromarray(pixels[:, :, ::-1]) as prepared:
+                reading = self.analyze(prepared, kind="number")
+            text = reading.data.get("rec_text", "")
+            score = reading.data.get("rec_score")
+            if (
+                not isinstance(score, (int, float)) or score < .8
+                or not re.fullmatch(r"[+-]?[0-9]+[.,][0-9]+", text)
+                # Recover punctuation only, never invent or change digits/signs.
+                or re.sub(r"[.,\s]", "", text) != re.sub(r"\s", "", raw)
+            ):
+                break
+            readings.append((name, reading))
+        if len(readings) == 2 and readings[0][1].markdown == readings[1][1].markdown:
+            recovered = readings[0][1]
+            return LayoutResult(recovered.markdown, {
+                **recovered.data,
+                "original_number_reading": result.data,
+                "decimal_readings": [
+                    {"preprocessing": name, **reading.data} for name, reading in readings
+                ],
+            })
+        raise ExtractionError("A visible decimal separator could not be recognized reliably")
 
     def _analyze_value(
         self, image: Image.Image, kind: AreaKind, *, fallback_image: Image.Image | None = None,

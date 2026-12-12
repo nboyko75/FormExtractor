@@ -1,0 +1,12 @@
+These numeric crops come from the user-supplied Haysyn acceptance/transfer form.
+They contain only numeric handwriting, cropped using the table's detected grid,
+with the application's pen selection and border removal applied.
+
+The cached PP-OCRv5 server recognizer originally read `360,0` as `3600` despite
+both preprocessing variants scoring above 0.98. Other lost-comma examples were
+`-1,7` -> `-17` and `1,6` -> `16`. The `731,0` control already read as `731.0`;
+the numeric formatter displays that value as `731` by removing trailing zeros.
+
+Tests verify the recovery decision with controlled OCR responses and actual
+punctuation geometry, without downloading models. A real cached-model run also
+verified corrected readings for these crops.

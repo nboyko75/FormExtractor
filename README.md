@@ -91,6 +91,11 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   fixed spacing based on the first-row selection height.
 - **Number** areas restrict character decoding to digits, decimal points/commas,
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
+  When OCR drops a visible separate decimal comma or dot, the number reader retries
+  with that mark clarified as a dot. Two confident readings must agree and retain
+  the original digits and sign. Unresolved marks are reported as errors instead of
+  silently accepting an integer. Results use a dot and omit trailing decimal zeros
+  (`360,0` becomes `360`, while `1,6` becomes `1.6`).
   Select a single value per number/date area. These types use PP-OCRv5's text
   recognizer with a restricted character set before decoding. Printed-only text areas
   use direct PaddleOCR line recognition with the selected language. Before recognizing any selected
