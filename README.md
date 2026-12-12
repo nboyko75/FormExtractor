@@ -83,6 +83,12 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   both divider positions are restored when the application reopens.
 - **Ctrl+C**, **Ctrl+X**, and **Ctrl+V** work in result editors and editable fields
   on Windows with English and non-English keyboard layouts. Read-only fields remain protected.
+- **Table** areas use the fields drawn in the first data row as column selections.
+  When the template has a reliable visible grid, each repeated row follows its own
+  horizontal borders, including rows of different heights. Slightly overdrawn field
+  edges are clipped inside nearby column borders. Keep the table's lower edge near
+  the bottom border of its last data row. Tables without verified grid lines retain
+  fixed spacing based on the first-row selection height.
 - **Number** areas restrict character decoding to digits, decimal points/commas,
   signs (`+`, `-`), and spaces. **Date** areas allow digits, `.`, `/`, `-`, and spaces.
   Select a single value per number/date area. These types use PP-OCRv5's text

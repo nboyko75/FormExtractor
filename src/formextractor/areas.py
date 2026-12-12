@@ -22,6 +22,7 @@ from .output import validate_output_path
 from .paddle import PaddleLayout, PaddleTextDetector
 from .recognition_types import AreaKind, AreaSourceType
 from .schema import StrictModel
+from .table_rows import template_table_rows
 
 
 class RecognitionArea(StrictModel):
@@ -244,6 +245,7 @@ def recognize_batch(
     groups = table_groups(areas)
     if groups:
         name_table_areas(areas)
+        ruled_rows = template_table_rows(source, groups)
         regular = main_areas(areas)
         expanded = list(regular)
         mappings = []
@@ -259,15 +261,21 @@ def recognize_batch(
                 raise ExtractionError(f"{table.name}: all fields must describe the same first row.")
             pitch = bottom - top
             count = math.floor((table.y2 - bottom + 1e-9) / pitch) + 1
+            detected = ruled_rows.get(table.number)
+            if detected is not None:
+                count = len(detected)
             table_rows = []
             for row_index in range(count):
                 numbers = []
-                for field in fields:
+                for column, field in enumerate(fields):
+                    bounds = detected[row_index][column] if detected is not None else {
+                        "y1": field.y1 + row_index * pitch,
+                        "y2": min(table.y2, field.y2 + row_index * pitch),
+                    }
                     repeated = field.model_copy(
                         update={
                             "number": next_number,
-                            "y1": field.y1 + row_index * pitch,
-                            "y2": min(table.y2, field.y2 + row_index * pitch),
+                            **bounds,
                         }
                     )
                     expanded.append(repeated)
