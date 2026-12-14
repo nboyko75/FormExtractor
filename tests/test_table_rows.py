@@ -6,14 +6,14 @@ from formextractor.paddle import LayoutResult
 from formextractor.table_rows import ruled_field_rows
 
 
-def ruled_table():
-    image = Image.new("RGB", (600, 700), "white")
+def ruled_table(*, rule_color="black", background="white"):
+    image = Image.new("RGB", (600, 700), background)
     draw = ImageDraw.Draw(image)
     boundaries = [200, 240, 292, 339, 390, 435, 475, 518]
     for y in [100, 150, *boundaries]:
-        draw.line((30, y, 570, y), fill="black", width=2)
+        draw.line((30, y, 570, y), fill=rule_color, width=2)
     for x in (30, 270, 570):
-        draw.line((x, 100, x, 518), fill="black", width=2)
+        draw.line((x, 100, x, 518), fill=rule_color, width=2)
     for index, (top, bottom) in enumerate(zip(boundaries, boundaries[1:], strict=False)):
         draw.text((80, (top + bottom) / 2 - 4), str(index + 1), fill="purple")
     table = RecognitionArea(number=1, page=1, kind="table", source_type="all",
@@ -25,8 +25,11 @@ def ruled_table():
     return image, table, fields, boundaries
 
 
-def test_variable_rows_follow_grid_and_clip_neighboring_columns():
-    image, table, fields, boundaries = ruled_table()
+@pytest.mark.parametrize("rule_color,background", [
+    ("black", "white"), ("#b9b9b9", "white"), ("#b9b9b9", "#dddddd"),
+])
+def test_variable_rows_follow_grid_and_clip_neighboring_columns(rule_color, background):
+    image, table, fields, boundaries = ruled_table(rule_color=rule_color, background=background)
     try:
         rows = ruled_field_rows(image, table, fields)
         assert len(rows) == 7
@@ -88,13 +91,17 @@ def test_batch_uses_all_seven_detected_rows(tmp_path, no_text_detector):
     assert len({height for _, height in reader.sizes}) > 3
 
 
-def test_new_table_creates_first_row_text_areas():
+@pytest.mark.parametrize("rule_color", ["black", "#b9b9b9"])
+def test_new_table_creates_first_row_text_areas(rule_color):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
     from formextractor.area_editor import AreaEditor
 
-    image, table, _, _ = ruled_table()
+    image, table, _, _ = ruled_table(rule_color=rule_color)
+    # Tall handwritten strokes inside the row must not become column borders.
+    for x in (100, 350):
+        ImageDraw.Draw(image).line((x, 110, x, 140), fill="purple", width=2)
     changed = Mock()
     canvas = Mock()
     canvas.canvasx.side_effect = lambda x: x

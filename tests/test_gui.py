@@ -1058,6 +1058,38 @@ def draw_area(form, start=(0.1, 0.2), end=(0.6, 0.7), *, kind="text"):
     form.canvas.event_generate("<ButtonRelease-1>", **area_point(form, *end))
 
 
+def test_new_table_with_faint_borders_shows_first_row_areas(form, tmp_path):
+    from PIL import Image, ImageDraw
+
+    from formextractor.areas import load_area_definitions
+
+    path = tmp_path / "faint-table.png"
+    with Image.new("RGB", (600, 700), "white") as image:
+        draw = ImageDraw.Draw(image)
+        for y in (100, 150, 200, 250):
+            draw.line((30, y, 570, y), fill="#b9b9b9", width=2)
+        for x in (30, 270, 570):
+            draw.line((x, 100, x, 250), fill="#b9b9b9", width=2)
+        draw.line((100, 110, 100, 140), fill="purple", width=2)
+        image.save(path)
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(path)
+    draw_area(form, (28 / 600, 98 / 700), (575 / 600, 255 / 700), kind="table")
+
+    areas = form.area_editor.areas
+    assert [area.kind for area in areas] == ["table", "text", "text"]
+    assert [area.name for area in areas] == ["Table1", "Table1.Area1", "Table1.Area2"]
+    assert list(form.areas_panel.tree.get_children()) == [str(id(area)) for area in areas]
+    outlines = [item for item in form.canvas.find_withtag("areas")
+                if form.canvas.type(item) == "rectangle"]
+    assert [form.canvas.itemcget(item, "outline") for item in outlines] == [
+        "#8a32a8", "#d00000", "#d00000",
+    ]
+    assert load_area_definitions(path) == areas
+    assert not form.test_errors
+
+
 def test_typed_areas_switch_modes_remove_only_the_selected_type_and_persist(form, image_path):
     from formextractor.areas import source_key
     from formextractor.settings import load_settings

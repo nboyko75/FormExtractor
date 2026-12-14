@@ -10,7 +10,17 @@ from .documents import iter_pages
 from .errors import ExtractionError
 
 
-def _rules(ink, *, horizontal):
+def _rule_ink(image):
+    # Preview downsampling can leave thin borders lighter than a fixed cutoff.
+    # Compare with the local paper shade to retain faint ruling on shaded scans.
+    with image.convert("L") as gray:
+        return cv2.adaptiveThreshold(
+            np.asarray(gray), 1, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY_INV, 31, 10,
+        )
+
+
+def _rules(ink, *, horizontal, coverage=.45):
     length = ink.shape[1] if horizontal else ink.shape[0]
     kernel = (max(12, round(length * .15)), 1) if horizontal else (
         1, max(12, round(length * .15))
@@ -19,7 +29,7 @@ def _rules(ink, *, horizontal):
         ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, kernel)
     )
     scores = lines.mean(axis=1 if horizontal else 0)
-    pixels = np.flatnonzero(scores >= .45)
+    pixels = np.flatnonzero(scores >= coverage)
     return [float(np.average(group, weights=scores[group])) for group in
             np.split(pixels, np.flatnonzero(np.diff(pixels) > 3) + 1) if len(group)]
 
@@ -34,14 +44,15 @@ def first_row_cells(image, table):
     if min(x2 - x1, y2 - y1) < 12:
         return []
     with image.crop((x1, y1, x2, y2)) as crop:
-        ink = (np.asarray(crop.convert("L")) < 160).astype(np.uint8)
+        ink = _rule_ink(crop)
     rows = _rules(ink, horizontal=True)
     if len(rows) < 2:
         return []
     top, bottom = rows[:2]
     if bottom - top < 5:
         return []
-    columns = _rules(ink[round(top):round(bottom) + 1], horizontal=False)
+    # A cell border spans nearly the entire row; handwritten stems do not.
+    columns = _rules(ink[round(top):round(bottom) + 1], horizontal=False, coverage=.8)
     cells = []
     for left, right in zip(columns, columns[1:], strict=False):
         bounds = {
@@ -75,7 +86,7 @@ def ruled_field_rows(image, table, fields):
     if min(x2 - x1, y2 - y1) < 20 or pitch < 4:
         return None
     with image.crop((x1, y1, x2, y2)) as crop:
-        ink = (np.asarray(crop.convert("L")) < 160).astype(np.uint8)
+        ink = _rule_ink(crop)
     rules = [value + y1 for value in _rules(ink, horizontal=True)]
     center = (top + bottom) / 2
     first = next((index for index in range(len(rules) - 1)
