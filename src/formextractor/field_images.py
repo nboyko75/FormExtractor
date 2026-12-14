@@ -14,15 +14,16 @@ def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
     channels = rgb.astype(np.int16)
     red, green, blue = channels[:, :, 0], channels[:, :, 1], channels[:, :, 2]
     seeds = (blue - green > 40) & (blue - red > 10) & (green < 210)
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(seeds.astype(np.uint8), 8)
-    keep = [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] >= 12]
-    if not keep:
+    # Follow faint/grey-blue portions of a stroke back to substantial pen ink.
+    # A one-pixel fringe around saturated seeds cuts off longer pale segments.
+    possible = (blue - green > 5) & (blue - red > 1)
+    count, labels = cv2.connectedComponents(possible.astype(np.uint8), connectivity=8)
+    seed_counts = np.bincount(labels[seeds], minlength=count)
+    keep = np.flatnonzero(seed_counts >= 12)
+    keep = keep[keep != 0]
+    if not len(keep):
         return None
-    selected = np.isin(labels, keep).astype(np.uint8)
-    # Include pale antialiasing and ink touching a black rule, but do not expand
-    # the selection into the neutral printed rule or neighbouring black labels.
-    fringe = cv2.dilate(selected, np.ones((3, 3), np.uint8)) != 0
-    return fringe & (blue - green > 10) & (blue - red > 3)
+    return np.isin(labels, keep)
 
 
 def remove_area_borders(image: Image.Image) -> Image.Image:
@@ -33,6 +34,9 @@ def remove_area_borders(image: Image.Image) -> Image.Image:
     if min(height, width) < 8:
         return Image.fromarray(pixels)
     _, ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    pen = pen_stroke_mask(pixels)
+    if pen is not None:
+        ink[pen] = 0
     if not np.any(ink) or np.all(ink):
         return Image.fromarray(pixels)
     lines = cv2.HoughLinesP(
@@ -87,6 +91,8 @@ def remove_area_borders(image: Image.Image) -> Image.Image:
                 continue
             cv2.line(mask, line[:2], line[2:], 255, thickness)
     mask = cv2.bitwise_or(*masks)
+    if pen is not None:
+        mask[pen] = 0
     if not np.any(mask):
         return Image.fromarray(pixels)
 

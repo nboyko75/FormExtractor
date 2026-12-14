@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Literal
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from pydantic import Field, model_validator
 
 from .area_matching import AreaTemplate, PageMatcher, PageTemplate
@@ -201,17 +201,24 @@ def area_image_path(source: Path) -> Path:
     return source.parent / "areas" / (source.stem + "_areas.png")
 
 
-def _save_area_image(destination: Path, crops: dict[int, Image.Image]) -> None:
+def _save_area_image(destination: Path, crops: dict[int, Image.Image], *, names=None) -> None:
     """Stack only matched crops and atomically publish one PNG per source file."""
-    ordered = [crops[number] for number in sorted(crops)]
+    numbers = sorted(crops)
+    ordered = [crops[number] for number in numbers]
     width = max(crop.width for crop in ordered)
-    height = sum(crop.height for crop in ordered)
+    label_height = 20 if names else 0
+    if names:
+        width = max(width, max(len(names[number]) * 7 + 8 for number in numbers))
+    height = sum(crop.height + label_height for crop in ordered)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
         with Image.new("RGB", (width, height), "white") as combined:
             top = 0
-            for crop in ordered:
+            for number, crop in zip(numbers, ordered, strict=True):
+                if names:
+                    ImageDraw.Draw(combined).text((4, top + 3), names[number], fill="black")
+                    top += label_height
                 combined.paste(crop, (0, top))
                 top += crop.height
             with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
@@ -236,6 +243,7 @@ def recognize_batch(
     on_file: Callable[[str], None] | None = None,
     on_row: Callable[[BatchRow], None] | None = None,
     on_table: Callable[[str, BatchResult], None] | None = None,
+    _table_cell_numbers: frozenset[int] = frozenset(),
 ) -> BatchResult:
     """Locate, orient, and recognize each template area, publishing partial rows."""
     if not areas:
@@ -275,6 +283,9 @@ def recognize_batch(
                     repeated = field.model_copy(
                         update={
                             "number": next_number,
+                            "name": field.name if row_index == 0 else (
+                                f"{field.name}.Row{row_index + 1}"
+                            ),
                             **bounds,
                         }
                     )
@@ -317,6 +328,9 @@ def recognize_batch(
             text_detector=text_detector,
             on_file=on_file,
             on_row=publish,
+            _table_cell_numbers=frozenset(
+                number for _, _, table_rows in mappings for row in table_rows for number in row
+            ),
         )
         lookup = {number: index for index, number in enumerate(raw.columns)}
         result = BatchResult(
@@ -380,7 +394,18 @@ def recognize_batch(
                 )
                 for area in ordered:
                     if area.page == page.number:
-                        templates[area.number] = AreaTemplate(page.image, area, reference=reference)
+                        crop_area = area
+                        if area.number in _table_cell_numbers:
+                            # Expand the source crop, not its white canvas. Physical page
+                            # size remains correct after rendering limits and rotation.
+                            height_mm = (page.size_mm[1] if page.size_mm is not None
+                                         else page.image.height * 25.4 / 200)
+                            crop_area = area.model_copy(update={
+                                "y2": min(1.0, area.y2 + 1.0 / height_mm),
+                            })
+                        templates[area.number] = AreaTemplate(
+                            page.image, crop_area, reference=reference,
+                        )
                 if page.number >= max(required_pages):
                     break
     except Exception as exc:
@@ -444,7 +469,7 @@ def recognize_batch(
                                 )
                                 row.values[index] = recognized.area_value(kind=area.kind)
                         except Exception as exc:
-                            errors.append(f"Area {area.number}: {exc}")
+                            errors.append(f"{area.name or f'Area {area.number}'}: {exc}")
                             row.error = "; ".join(errors)
                         if on_row is not None:
                             on_row(row.model_copy(deep=True))
@@ -462,7 +487,9 @@ def recognize_batch(
                     raise ExtractionError("Multiple input files have the same areas image filename")
                 for input_name in [source, *sources]:
                     validate_output_path(destination, Path(input_name))
-                _save_area_image(destination, crops)
+                names = ({area.number: area.name or f"Area{area.number}" for area in ordered}
+                         if _table_cell_numbers else None)
+                _save_area_image(destination, crops, names=names)
         except Exception as exc:
             errors.append(f"Cannot save areas image: {exc}")
         finally:

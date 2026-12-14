@@ -6,14 +6,14 @@ from formextractor.paddle import LayoutResult
 from formextractor.table_rows import ruled_field_rows
 
 
-def ruled_table(*, rule_color="black", background="white"):
+def ruled_table(*, rule_color="black", background="white", rule_width=2):
     image = Image.new("RGB", (600, 700), background)
     draw = ImageDraw.Draw(image)
     boundaries = [200, 240, 292, 339, 390, 435, 475, 518]
     for y in [100, 150, *boundaries]:
-        draw.line((30, y, 570, y), fill=rule_color, width=2)
+        draw.line((30, y, 570, y), fill=rule_color, width=rule_width)
     for x in (30, 270, 570):
-        draw.line((x, 100, x, 518), fill=rule_color, width=2)
+        draw.line((x, 100, x, 518), fill=rule_color, width=rule_width)
     for index, (top, bottom) in enumerate(zip(boundaries, boundaries[1:], strict=False)):
         draw.text((80, (top + bottom) / 2 - 4), str(index + 1), fill="purple")
     table = RecognitionArea(number=1, page=1, kind="table", source_type="all",
@@ -35,11 +35,11 @@ def test_variable_rows_follow_grid_and_clip_neighboring_columns(rule_color, back
         assert len(rows) == 7
         for row, top, bottom in zip(rows, boundaries[:-1], boundaries[1:], strict=True):
             for field in row:
-                assert top < field["y1"] * 700 < top + 4
-                assert bottom - 4 < field["y2"] * 700 < bottom
-            assert row[0]["x1"] * 600 > 30
-            assert row[0]["x2"] * 600 < 270
-            assert row[1]["x1"] * 600 > 270
+                assert field["y1"] * 700 == pytest.approx(top)
+                assert field["y2"] * 700 == pytest.approx(bottom + 2)
+            assert row[0]["x1"] * 600 == pytest.approx(30)
+            assert row[0]["x2"] * 600 == pytest.approx(272)
+            assert row[1]["x1"] * 600 == pytest.approx(270)
     finally:
         image.close()
 
@@ -92,13 +92,14 @@ def test_batch_uses_all_seven_detected_rows(tmp_path, no_text_detector):
 
 
 @pytest.mark.parametrize("rule_color", ["black", "#b9b9b9"])
-def test_new_table_creates_first_row_text_areas(rule_color):
+@pytest.mark.parametrize("rule_width", [1, 2, 5])
+def test_new_table_creates_first_row_text_areas(rule_color, rule_width):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
     from formextractor.area_editor import AreaEditor
 
-    image, table, _, _ = ruled_table(rule_color=rule_color)
+    image, table, _, _ = ruled_table(rule_color=rule_color, rule_width=rule_width)
     # Tall handwritten strokes inside the row must not become column borders.
     for x in (100, 350):
         ImageDraw.Draw(image).line((x, 110, x, 140), fill="purple", width=2)
@@ -119,9 +120,13 @@ def test_new_table_creates_first_row_text_areas(rule_color):
         assert [area.number for area in editor.areas] == [1, 2, 3]
         for area in editor.areas[1:]:
             assert area.page == 3
-            assert 100 < area.y1 * 700 < 104
-            assert 146 < area.y2 * 700 < 150
-        assert editor.areas[1].x2 < editor.areas[2].x1
+            assert area.y1 * 700 == pytest.approx(100 - (rule_width - 1) // 2)
+            assert area.y2 * 700 == pytest.approx(150 + rule_width // 2 + 1)
+        for area, left, right in zip(editor.areas[1:], (30, 270), (270, 570), strict=True):
+            assert area.x1 * 600 == pytest.approx(left - (rule_width - 1) // 2)
+            assert area.x2 * 600 == pytest.approx(right + rule_width // 2 + 1)
+        # Both neighboring cells include their shared border.
+        assert editor.areas[1].x2 > editor.areas[2].x1
         changed.assert_called_once()
     finally:
         image.close()

@@ -9,8 +9,35 @@ from PIL import Image, ImageDraw
 from formextractor import paddle as paddle_adapter
 from formextractor.areas import RecognitionArea, area_image_path, recognize_batch
 from formextractor.date_images import date_part_variants
-from formextractor.field_images import remove_area_borders
+from formextractor.field_images import pen_stroke_mask, remove_area_borders
 from formextractor.paddle import LayoutResult, PaddleLayout
+
+
+def test_pen_filter_keeps_connected_faint_strokes_and_rejects_isolated_colour_noise():
+    with Image.new("RGB", (100, 70), "white") as image:
+        draw = ImageDraw.Draw(image)
+        # A pale loop top and descender extend well beyond the saturated ink.
+        draw.ellipse((25, 10, 50, 45), outline=(185, 180, 190), width=3)
+        draw.line((25, 26, 25, 35), fill=(120, 80, 180), width=3)
+        draw.line((25, 35, 25, 58), fill=(185, 180, 190), width=3)
+        draw.line((2, 62, 95, 62), fill="black", width=2)
+        draw.point((80, 10), fill=(120, 80, 180))
+        pixels = np.asarray(image)
+        mask = pen_stroke_mask(pixels)
+        assert mask is not None
+        faint = np.all(pixels == (185, 180, 190), axis=2)
+        assert np.all(mask[faint])
+        assert not mask[10, 80]
+        assert not mask[62].any()
+
+
+def test_border_cleanup_preserves_coloured_digit_near_crop_edge():
+    with Image.new("RGB", (100, 70), "white") as image:
+        draw = ImageDraw.Draw(image)
+        draw.line((8, 3, 8, 65), fill=(120, 80, 180), width=3)
+        original = np.asarray(image)
+        with remove_area_borders(image) as cleaned:
+            np.testing.assert_array_equal(np.asarray(cleaned), original)
 
 
 @pytest.mark.parametrize("grid", [False, True])

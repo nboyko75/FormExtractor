@@ -20,7 +20,7 @@ def _rule_ink(image):
         )
 
 
-def _rules(ink, *, horizontal, coverage=.45):
+def _rules(ink, *, horizontal, coverage=.45, bounds=False):
     length = ink.shape[1] if horizontal else ink.shape[0]
     kernel = (max(12, round(length * .15)), 1) if horizontal else (
         1, max(12, round(length * .15))
@@ -30,12 +30,16 @@ def _rules(ink, *, horizontal, coverage=.45):
     )
     scores = lines.mean(axis=1 if horizontal else 0)
     pixels = np.flatnonzero(scores >= coverage)
-    return [float(np.average(group, weights=scores[group])) for group in
-            np.split(pixels, np.flatnonzero(np.diff(pixels) > 3) + 1) if len(group)]
+    groups = [group for group in np.split(pixels, np.flatnonzero(np.diff(pixels) > 3) + 1)
+              if len(group)]
+    if bounds:
+        # Half-open pixel bounds include the full thickness of each border.
+        return [(float(group[0]), float(group[-1] + 1)) for group in groups]
+    return [float(np.average(group, weights=scores[group])) for group in groups]
 
 
 def first_row_cells(image, table):
-    """Find first-row cell interiors from visible ruling in a new table."""
+    """Find first-row cells including their visible borders in a new table."""
     width, height = image.size
     x1 = max(0, int(table.x1 * width) - 2)
     y1 = max(0, int(table.y1 * height) - 2)
@@ -45,21 +49,21 @@ def first_row_cells(image, table):
         return []
     with image.crop((x1, y1, x2, y2)) as crop:
         ink = _rule_ink(crop)
-    rows = _rules(ink, horizontal=True)
+    rows = _rules(ink, horizontal=True, bounds=True)
     if len(rows) < 2:
         return []
-    top, bottom = rows[:2]
+    top, bottom = rows[0][0], rows[1][1]
     if bottom - top < 5:
         return []
     # A cell border spans nearly the entire row; handwritten stems do not.
-    columns = _rules(ink[round(top):round(bottom) + 1], horizontal=False, coverage=.8)
+    columns = _rules(ink[round(top):round(bottom)], horizontal=False, coverage=.8, bounds=True)
     cells = []
-    for left, right in zip(columns, columns[1:], strict=False):
+    for (left, _), (_, right) in zip(columns, columns[1:], strict=False):
         bounds = {
-            "x1": max(table.x1, (x1 + left + 2) / width),
-            "x2": min(table.x2, (x1 + right - 2) / width),
-            "y1": max(table.y1, (y1 + top + 2) / height),
-            "y2": min(table.y2, (y1 + bottom - 2) / height),
+            "x1": max(table.x1, (x1 + left) / width),
+            "x2": min(table.x2, (x1 + right) / width),
+            "y1": max(table.y1, (y1 + top) / height),
+            "y2": min(table.y2, (y1 + bottom) / height),
         }
         if bounds["x2"] > bounds["x1"] and bounds["y2"] > bounds["y1"]:
             cells.append(bounds)
@@ -71,7 +75,7 @@ def ruled_field_rows(image, table, fields):
 
     The user's first-row boxes identify the data band, excluding table headers.
     Each subsequent row follows its own pair of rules, never accumulated pitch.
-    Slightly overdrawn selections are clipped inside their cell's borders.
+    Slightly overdrawn selections are clipped to the full cell borders.
     """
     if not fields:
         return None
@@ -88,6 +92,8 @@ def ruled_field_rows(image, table, fields):
     with image.crop((x1, y1, x2, y2)) as crop:
         ink = _rule_ink(crop)
     rules = [value + y1 for value in _rules(ink, horizontal=True)]
+    rule_bounds = [(start + y1, end + y1)
+                   for start, end in _rules(ink, horizontal=True, bounds=True)]
     center = (top + bottom) / 2
     first = next((index for index in range(len(rules) - 1)
                   if rules[index] < center < rules[index + 1]), None)
@@ -105,8 +111,12 @@ def ruled_field_rows(image, table, fields):
         return None
     data_ink = ink[max(0, round(first_top - y1)):]
     columns = [value + x1 for value in _rules(data_ink, horizontal=False)]
+    column_bounds = [(start + x1, end + x1)
+                     for start, end in _rules(data_ink, horizontal=False, bounds=True)]
     rows = []
-    for row_top, row_bottom in zip(boundaries, boundaries[1:], strict=False):
+    for row_index, (row_top, row_bottom) in enumerate(
+        zip(boundaries, boundaries[1:], strict=False), start=first,
+    ):
         boxes = []
         for field in fields:
             fractions = [np.clip((y * height - first_top) / (first_bottom - first_top), 0, 1)
@@ -114,14 +124,16 @@ def ruled_field_rows(image, table, fields):
             left, right = field.x1 * width, field.x2 * width
             tolerance = max(3, (right - left) * .12)
             if columns:
-                near_left = min(columns, key=lambda x: abs(x - left))
-                near_right = min(columns, key=lambda x: abs(x - right))
-                if abs(near_left - left) <= tolerance:
-                    left = max(left, near_left + 2)
-                if abs(near_right - right) <= tolerance:
-                    right = min(right, near_right - 2)
-            new_top = max(row_top + 2, row_top + fractions[0] * (row_bottom - row_top))
-            new_bottom = min(row_bottom - 2, row_top + fractions[1] * (row_bottom - row_top))
+                near_left = min(range(len(columns)), key=lambda i: abs(columns[i] - left))
+                near_right = min(range(len(columns)), key=lambda i: abs(columns[i] - right))
+                if abs(columns[near_left] - left) <= tolerance:
+                    left = max(left, column_bounds[near_left][0])
+                if abs(columns[near_right] - right) <= tolerance:
+                    right = min(right, column_bounds[near_right][1])
+            new_top = (rule_bounds[row_index][0] if fractions[0] == 0 else
+                       row_top + fractions[0] * (row_bottom - row_top))
+            new_bottom = (rule_bounds[row_index + 1][1] if fractions[1] == 1 else
+                          row_top + fractions[1] * (row_bottom - row_top))
             if right <= left or new_bottom <= new_top:
                 return None
             boxes.append({"x1": left / width, "x2": right / width,

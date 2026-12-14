@@ -60,3 +60,52 @@ def test_repeated_rows_and_partial_last_row(image_path, no_text_detector):
     assert table_updates[-1][2] == result.tables["Table1"]
     assert ocr.calls == 6
     assert BatchResult.model_validate_json(result.model_dump_json()) == result
+
+
+def test_table_crops_include_one_mm_of_source_below_each_row_and_have_row_names(
+    tmp_path, no_text_detector, monkeypatch,
+):
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from formextractor import areas as area_module
+
+    source = tmp_path / "margin.png"
+    with Image.new("RGB", (100, 200), "white") as image:
+        draw = ImageDraw.Draw(image)
+        for y in (64, 104):
+            draw.rectangle((35, y, 45, y + 2), fill="black")
+        image.save(source, dpi=(254, 254))  # Ten pixels per millimetre.
+
+    class OCR:
+        def __init__(self):
+            self.crops = []
+
+        def prepare_areas(self, areas):
+            self.names = [area.name for area in areas]
+
+        def analyze(self, image):
+            self.crops.append(np.asarray(image).copy())
+            return LayoutResult("value", {})
+
+    ocr = OCR()
+    saved_names = []
+    save = area_module._save_area_image
+
+    def capture_save(destination, crops, *, names=None):
+        saved_names.extend(names.values())
+        save(destination, crops, names=names)
+
+    monkeypatch.setattr(area_module, "_save_area_image", capture_save)
+    fields = [region(1, "table", y2=.5), region(2, y2=.3),
+              region(3, x1=.01, x2=.09, y1=.75, y2=.8)]
+    result = recognize_batch(str(source), [str(source)], fields, "*", layout=ocr,
+                             text_detector=no_text_detector, save_areas=True)
+    assert result.rows[0].error is None
+    assert ocr.names == [None, "Table1.Area1", "Table1.Area1.Row2"]
+    assert saved_names == ["Area3", "Table1.Area1", "Table1.Area1.Row2"]
+    assert ocr.crops[0].shape[0] == 10  # Regular areas get no extra margin.
+    for crop in ocr.crops[1:]:
+        assert 50 <= crop.shape[0] <= 51  # PNG resolution metadata is rounded.
+        assert np.any(crop[44:47] < 128)  # Actual source ink, not white padding.
+    assert fields[1].y2 == .3  # Margin must not alter row pitch or saved definitions.

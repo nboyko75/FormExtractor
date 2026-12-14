@@ -19,6 +19,7 @@ def test_pdf_selection_rendering_and_pixel_limit(tmp_path):
         assert page.image.width * page.image.height <= 10000
         assert page.image.mode == "RGB"
         assert page.image.getextrema()[0][0] < 255
+        assert page.size_mm == pytest.approx((300 * 25.4 / 72, 200 * 25.4 / 72))
     assert seen == [1, 3]
 
 
@@ -43,6 +44,15 @@ def test_transparency_and_exif_orientation(tmp_path):
     for page in iter_pages(source):
         assert page.image.size == (20, 40)
         assert page.image.getpixel((0, 0)) == (255, 255, 255)
+
+
+def test_image_physical_size_survives_downsampling_and_rotation(tmp_path):
+    source = tmp_path / "scan.tiff"
+    with Image.new("RGB", (600, 200), "white") as image:
+        image.save(source, dpi=(254, 127))
+    for page in iter_pages(source, rotation=90, max_pixels=5000):
+        assert page.size_mm == pytest.approx((40, 60))
+        assert page.image.width * page.image.height <= 5000
 
 
 @pytest.mark.parametrize("spec", ["0", "4", "2-1", "1-4", "", "one", "1,", "1-2-3"])

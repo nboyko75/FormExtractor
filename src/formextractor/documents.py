@@ -17,6 +17,21 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp", ".webp"}
 class DocumentPage:
     number: int
     image: Image.Image
+    size_mm: tuple[float, float] | None = None
+
+
+def _image_size_mm(image, rotation, fallback_dpi):
+    dpi = image.info.get("dpi", (fallback_dpi, fallback_dpi))
+    try:
+        dx, dy = map(float, dpi)
+        if not all(math.isfinite(value) and value > 0 for value in (dx, dy)):
+            raise ValueError("Invalid image resolution")
+    except (TypeError, ValueError):
+        dx = dy = fallback_dpi
+    size = image.width * 25.4 / dx, image.height * 25.4 / dy
+    if image.getexif().get(274) in (5, 6, 7, 8):
+        size = size[::-1]
+    return size[::-1] if rotation in (90, 270) else size
 
 
 def parse_pages(spec: str | None, count: int) -> list[int]:
@@ -98,12 +113,14 @@ def iter_pages(
                 raise ExtractionError("Password-protected PDFs must be unlocked before extraction")
             for number in parse_pages(pages, len(document)):
                 page = document[number - 1]
+                size_mm = page.rect.width * 25.4 / 72, page.rect.height * 25.4 / 72
                 normalized = render_pdf_page(page, dpi=dpi, max_pixels=max_pixels)
                 if rotation:
                     with normalized:
                         normalized = normalized.rotate(-rotation, expand=True)
                 try:
-                    yield DocumentPage(number, normalized)
+                    yield DocumentPage(number, normalized,
+                                       size_mm[::-1] if rotation in (90, 270) else size_mm)
                 finally:
                     normalized.close()
     elif suffix in IMAGE_EXTENSIONS:
@@ -114,9 +131,10 @@ def iter_pages(
         with document_image:
             for number in parse_pages(pages, getattr(document_image, "n_frames", 1)):
                 document_image.seek(number - 1)
+                size_mm = _image_size_mm(document_image, rotation, dpi)
                 normalized = _normalize(document_image, max_pixels, rotation)
                 try:
-                    yield DocumentPage(number, normalized)
+                    yield DocumentPage(number, normalized, size_mm)
                 finally:
                     normalized.close()
     else:

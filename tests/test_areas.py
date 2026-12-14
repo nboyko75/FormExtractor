@@ -501,10 +501,10 @@ def test_area_image_save_failure_keeps_results_and_continues(
             image.save(path)
     real_save = module._save_area_image
 
-    def save(destination, crops):
+    def save(destination, crops, *, names=None):
         if destination.name == "first_areas.png":
             raise PermissionError("Read-only output")
-        real_save(destination, crops)
+        real_save(destination, crops, names=names)
 
     monkeypatch.setattr(module, "_save_area_image", save)
     result = recognize_batch(
