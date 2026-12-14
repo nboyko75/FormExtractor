@@ -24,6 +24,37 @@ def _rules(ink, *, horizontal):
             np.split(pixels, np.flatnonzero(np.diff(pixels) > 3) + 1) if len(group)]
 
 
+def first_row_cells(image, table):
+    """Find first-row cell interiors from visible ruling in a new table."""
+    width, height = image.size
+    x1 = max(0, int(table.x1 * width) - 2)
+    y1 = max(0, int(table.y1 * height) - 2)
+    x2 = min(width, round(table.x2 * width) + 2)
+    y2 = min(height, round(table.y2 * height) + 2)
+    if min(x2 - x1, y2 - y1) < 12:
+        return []
+    with image.crop((x1, y1, x2, y2)) as crop:
+        ink = (np.asarray(crop.convert("L")) < 160).astype(np.uint8)
+    rows = _rules(ink, horizontal=True)
+    if len(rows) < 2:
+        return []
+    top, bottom = rows[:2]
+    if bottom - top < 5:
+        return []
+    columns = _rules(ink[round(top):round(bottom) + 1], horizontal=False)
+    cells = []
+    for left, right in zip(columns, columns[1:], strict=False):
+        bounds = {
+            "x1": max(table.x1, (x1 + left + 2) / width),
+            "x2": min(table.x2, (x1 + right - 2) / width),
+            "y1": max(table.y1, (y1 + top + 2) / height),
+            "y2": min(table.y2, (y1 + bottom - 2) / height),
+        }
+        if bounds["x2"] > bounds["x1"] and bounds["y2"] > bounds["y1"]:
+            cells.append(bounds)
+    return cells
+
+
 def ruled_field_rows(image, table, fields):
     """Return normalized field boxes per row, or None for unverified ruling.
 

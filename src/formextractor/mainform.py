@@ -290,6 +290,7 @@ class MainForm:
         self.area_editor = AreaEditor(
             self.canvas,
             self._areas_changed,
+            page_image=lambda: self.preview,
             type_labels={kind: self.tr(f"area_type_{kind}") for kind in AREA_KINDS},
         )
         self.rotation_control = RotationControl(

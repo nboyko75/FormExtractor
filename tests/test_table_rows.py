@@ -86,3 +86,46 @@ def test_batch_uses_all_seven_detected_rows(tmp_path, no_text_detector):
     assert all(row.error is None for row in rows)
     assert [row.values for row in rows] == [[str(2 * i + 1), str(2 * i + 2)] for i in range(7)]
     assert len({height for _, height in reader.sizes}) > 3
+
+
+def test_new_table_creates_first_row_text_areas():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from formextractor.area_editor import AreaEditor
+
+    image, table, _, _ = ruled_table()
+    changed = Mock()
+    canvas = Mock()
+    canvas.canvasx.side_effect = lambda x: x
+    canvas.canvasy.side_effect = lambda y: y
+    editor = AreaEditor(canvas, changed, page_image=lambda: image)
+    editor.image_box = (0, 0, 600, 700)
+    editor.page = 3
+    editor.set_mode("add", "table")
+    try:
+        editor.press(SimpleNamespace(x=table.x2 * 600, y=table.y2 * 700))
+        editor.release(SimpleNamespace(x=table.x1 * 600, y=table.y1 * 700))
+        assert [area.kind for area in editor.areas] == ["table", "text", "text"]
+        assert [area.name for area in editor.areas] == [
+            "Table1", "Table1.Area1", "Table1.Area2"]
+        assert [area.number for area in editor.areas] == [1, 2, 3]
+        for area in editor.areas[1:]:
+            assert area.page == 3
+            assert 100 < area.y1 * 700 < 104
+            assert 146 < area.y2 * 700 < 150
+        assert editor.areas[1].x2 < editor.areas[2].x1
+        changed.assert_called_once()
+    finally:
+        image.close()
+
+
+def test_first_row_cells_without_ruling():
+    from formextractor.table_rows import first_row_cells
+
+    image, table, _, _ = ruled_table()
+    try:
+        ImageDraw.Draw(image).rectangle((0, 0, 600, 700), fill="white")
+        assert first_row_cells(image, table) == []
+    finally:
+        image.close()

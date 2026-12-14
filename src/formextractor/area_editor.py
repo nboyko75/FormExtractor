@@ -2,12 +2,14 @@
 
 from .areas import RecognitionArea, name_table_areas
 from .recognition_types import AREA_KINDS
+from .table_rows import first_row_cells
 
 
 class AreaEditor:
-    def __init__(self, canvas, changed, *, type_labels=None) -> None:
+    def __init__(self, canvas, changed, *, type_labels=None, page_image=None) -> None:
         self.canvas = canvas
         self.changed = changed
+        self.page_image = page_image
         self.areas = []
         self.page = 1
         self.mode = None
@@ -156,6 +158,16 @@ class AreaEditor:
                     y2=y2,
                 )
             )
+            if self.kind == "table" and self.page_image is not None:
+                image = self.page_image()
+                if image is not None:
+                    table = self.areas[-1]
+                    for bounds in first_row_cells(image, table):
+                        self.areas.append(RecognitionArea(
+                            number=self.areas[-1].number + 1,
+                            page=self.page, kind="text", **bounds,
+                        ))
+            self.renumber()
             self.changed()
         self.render()
 
