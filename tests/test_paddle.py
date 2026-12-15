@@ -40,7 +40,7 @@ def test_number_area_uses_agreeing_tight_crops(monkeypatch, second, expected, ca
             '<div><img src="imgs/img_in_image_box_0_0_238_43.jpg" /></div>',
             "text",
             ["5423E3"],
-            "5423E3",
+            "E",
         ),
         ("<img alt='Image' src='00123.jpg'>", "text", [], ""),
         ("<img alt='Image'>", "text", ["First", "Second"], "First\nSecond"),

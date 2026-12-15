@@ -32,7 +32,10 @@ class FieldRecognizer(PaddleLayout):
         self.text_detector = PaddleTextDetector()
 
     def prepare_areas(self, areas):
-        if any(a.kind == "text" and a.source_type in ("handwritten", "all") for a in areas):
+        if any(
+            a.kind in ("text", "text_with_digits") and a.source_type in ("handwritten", "all")
+            for a in areas
+        ):
             self.handwriting.prepare_areas(areas)
 
     def _load_printed(self):
@@ -73,7 +76,7 @@ class FieldRecognizer(PaddleLayout):
     def analyze_area(self, image, *, kind="text", source_type="printed", original_image=None):
         started = perf_counter()
         try:
-            if kind != "text":
+            if kind not in ("text", "text_with_digits"):
                 result = super().analyze_area(
                     image, kind=kind, source_type="printed", original_image=original_image,
                 )

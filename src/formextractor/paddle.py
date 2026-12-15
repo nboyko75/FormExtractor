@@ -19,10 +19,10 @@ class LayoutResult:
     markdown: str
     data: dict[str, Any]
 
-    def area_value(self, *, kind: AreaKind = "text") -> str:
+    def area_value(self, *, kind: AreaKind = "text_with_digits") -> str:
         """Recover text hidden by layout formatting in an otherwise empty area."""
         value = clean_recognized_text(self.markdown, kind=kind)
-        if value or kind != "text":
+        if value or kind not in ("text", "text_with_digits"):
             return value
         # PP-Structure can label a small text crop as an image. Its Markdown
         # then contains only an image placeholder, although OCR read the value.
@@ -31,7 +31,7 @@ class LayoutResult:
         ocr = result.get("overall_ocr_res") if isinstance(result, dict) else None
         texts = ocr.get("rec_texts") if isinstance(ocr, dict) else None
         if isinstance(texts, list) and all(isinstance(text, str) for text in texts):
-            return clean_recognized_text("\n".join(texts))
+            return clean_recognized_text("\n".join(texts), kind=kind)
         return value
 
 
@@ -230,7 +230,7 @@ class PaddleLayout:
         source_type: str = "printed",
     ) -> LayoutResult:
         """Recover selected text fields missed by layout detection or assembly."""
-        if kind == "text" and source_type in ("handwritten", "all"):
+        if kind in ("text", "text_with_digits") and source_type in ("handwritten", "all"):
             return self._analyze_handwriting(image, source_type)
         if kind == "number":
             from .field_images import field_image_variants
@@ -272,7 +272,7 @@ class PaddleLayout:
             # text detection/recognition succeeded. Retry only this known error
             # for selected text fields; keep other failures visible.
             if (
-                kind != "text"
+                kind not in ("text", "text_with_digits")
                 or self._pipeline is None
                 or not isinstance(exc.__cause__, ValueError)
                 or str(exc.__cause__) != "The list of bounding boxes is empty."
@@ -280,8 +280,10 @@ class PaddleLayout:
                 raise
             result = self._analyze_area_without_layout(image, exc)
         if kind == "number":
+            if not result.area_value(kind="number"):
+                result = self._recover_single_digit(image, result)
             return self._check_number_decimal(image, result)
-        if kind != "text" or result.area_value():
+        if kind not in ("text", "text_with_digits") or result.area_value():
             return result
         from .field_images import text_line_variants
 
@@ -355,7 +357,7 @@ class PaddleLayout:
             ) from exc
 
     def analyze(self, image: Image.Image, *, kind: AreaKind = "text") -> LayoutResult:
-        if kind != "text":
+        if kind not in ("text", "text_with_digits"):
             return self._analyze_value(image, kind)
         _ensure_standard_streams()
         _prepare_model_cache()
@@ -397,12 +399,36 @@ class PaddleLayout:
         except Exception as exc:
             raise ExtractionError(f"PaddleOCR failed: {_exception_details(exc)}") from exc
 
+    def _recover_single_digit(self, image: Image.Image, result: LayoutResult) -> LayoutResult:
+        """Retry a missed single digit at multiple scales, requiring agreement."""
+        from .field_images import field_image_variants
+
+        variants = field_image_variants(image)
+        if not variants:
+            return result
+        readings = []
+        with Image.fromarray(variants[0][1][:, :, ::-1]) as prepared:
+            for scale in (.5, 1, 1.5):
+                size = tuple(max(1, round(side * scale)) for side in prepared.size)
+                with prepared.resize(size) as resized:
+                    reading = self.analyze(resized, kind="number")
+                text = reading.data.get("rec_text", "")
+                score = reading.data.get("rec_score")
+                if not re.fullmatch(r"[0-9]", text) or not isinstance(score, (int, float)):
+                    return result
+                if score < .7 or (readings and text != readings[0].data["rec_text"]):
+                    return result
+                readings.append(reading)
+        return LayoutResult(readings[0].markdown, {
+            **readings[0].data, "single_digit_readings": [r.data for r in readings],
+        })
+
     def _check_number_decimal(self, image: Image.Image, result: LayoutResult) -> LayoutResult:
         """Do not silently accept an integer when the crop contains a decimal mark."""
         from .number_images import decimal_mark_variants
 
         raw = result.data.get("rec_text", result.markdown)
-        if not raw or any(mark in raw for mark in (".", ",")):
+        if any(mark in raw for mark in (".", ",")):
             return result
         variants = decimal_mark_variants(image)
         if len(variants) != 2:
@@ -417,7 +443,7 @@ class PaddleLayout:
                 not isinstance(score, (int, float)) or score < .8
                 or not re.fullmatch(r"[+-]?[0-9]+[.,][0-9]+", text)
                 # Recover punctuation only, never invent or change digits/signs.
-                or re.sub(r"[.,\s]", "", text) != re.sub(r"\s", "", raw)
+                or (raw and re.sub(r"[.,\s]", "", text) != re.sub(r"\s", "", raw))
             ):
                 break
             readings.append((name, reading))

@@ -25,6 +25,28 @@ def remove_clipped_line_fragments(image):
 
     pixels = np.array(image.convert("RGB"))
     ink = (cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY) < 220).astype(np.uint8)
+    rows = np.flatnonzero(ink.any(axis=1))
+    if len(rows):
+        groups = np.split(rows, np.flatnonzero(np.diff(rows) > max(4, image.height * .025)) + 1)
+        main = max(groups, key=len)
+        main_height = int(main[-1] - main[0] + 1)
+        main_columns = np.flatnonzero(ink[main[0]:main[-1] + 1].any(axis=0))
+        # Table crops can include a few strokes from the previous row directly
+        # above the value. They must not become a separate OCR line. Require a
+        # wide complete text line, a blank gap, and small edge-bound fragments;
+        # ordinary accents and signs on the text baseline remain untouched.
+        if main_height >= 12 and main_columns[-1] - main_columns[0] >= main_height * 4:
+            for group in groups:
+                top, bottom = int(group[0]), int(group[-1]) + 1
+                columns = np.flatnonzero(ink[top:bottom].any(axis=0))
+                if (
+                    top <= max(3, image.height * .05)
+                    and bottom - top <= main_height * .4
+                    and main[0] - bottom >= main_height * .1
+                    and columns[-1] - columns[0] <= main_height * 2.5
+                ):
+                    pixels[top:bottom] = 255
+                    ink[top:bottom] = 0
     _, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
     components = stats[1:]
     if not len(components):

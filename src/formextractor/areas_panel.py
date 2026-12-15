@@ -56,6 +56,7 @@ class AreasPanel(ttk.Frame):
         self.tree.bind("<Double-1>", self._edit_clicked_cell)
         self.tree.bind("<Return>", self._edit_selected_name)
         self.tree.bind("<F2>", self._edit_selected_name)
+        self.tree.bind("<Delete>", lambda event: self.delete())
         self.tree.bind("<Configure>", lambda event: self.finish_edit())
         self.refresh()
 
@@ -126,7 +127,19 @@ class AreasPanel(ttk.Frame):
 
     def delete(self):
         self.finish_edit(commit=False)
+        selected = set(self.tree.selection())
+        if not selected or not self.area_editor.enabled:
+            return
+        rows = list(self.tree.get_children())
+        first_selected = next(i for i, row in enumerate(rows) if row in selected)
+        remaining = [row for row in rows if row not in selected]
+        next_row = remaining[max(0, first_selected - 1)] if remaining else None
         self.area_editor.remove_many(self.selected_areas())
+        if next_row is not None:
+            self.tree.selection_set(next_row)
+            self.tree.focus(next_row)
+            self.tree.see(next_row)
+        self.update_controls()
 
     def _edit_clicked_cell(self, event):
         row = self.tree.identify_row(event.y)

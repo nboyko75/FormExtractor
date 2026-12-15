@@ -5,7 +5,12 @@ with the application's pen selection and border removal applied.
 The cached PP-OCRv5 server recognizer originally read `360,0` as `3600` despite
 both preprocessing variants scoring above 0.98. Other lost-comma examples were
 `-1,7` -> `-17` and `1,6` -> `16`. The `731,0` control already read as `731.0`;
-the numeric formatter displays that value as `731` by removing trailing zeros.
+the numeric formatter now retains the decimal as `731.0`.
+
+The `single_1`, `65_touching_comma_0`, `8_touching_comma_5`, and `65_comma_0`
+crops are numeric rows from the supplied Test2_areas.png. They reproduce a
+missed single digit, commas connected to digit strokes, and faint handwriting.
+Only the numeric crop pixels are retained; the montage labels are excluded.
 
 Tests verify the recovery decision with controlled OCR responses and actual
 punctuation geometry, without downloading models. A real cached-model run also

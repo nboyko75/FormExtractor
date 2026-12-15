@@ -12,9 +12,9 @@ from formextractor.output import clean_recognized_text
         ("319 320 м/г", "319320"),
         ("1\u00a0234,50", "1234.5"),
         ("0,70 л", "0.7"),
-        ("120.00", "120"),
+        ("120.00", "120.0"),
         ("000120", "120"),
-        ("-0,00", "0"),
+        ("-0,00", "0.0"),
         ("−12,5", "-12.5"),
         ("-.5", "-0.5"),
         (".5", "0.5"),
@@ -37,4 +37,4 @@ def test_ambiguous_numbers_are_reported_instead_of_joined(text):
 
 
 def test_text_identifiers_keep_leading_zeros_and_letters():
-    assert clean_recognized_text("00123E3", kind="text") == "00123E3"
+    assert clean_recognized_text("00123E3", kind="text_with_digits") == "00123E3"

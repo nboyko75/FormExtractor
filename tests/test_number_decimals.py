@@ -12,7 +12,10 @@ from formextractor.paddle import LayoutResult, PaddleLayout
 FIXTURES = Path(__file__).parent / "fixtures/decimal_numbers"
 
 
-@pytest.mark.parametrize("name", ["360_comma_0", "731_comma_0", "minus_1_comma_7", "1_comma_6"])
+@pytest.mark.parametrize("name", [
+    "360_comma_0", "731_comma_0", "minus_1_comma_7", "1_comma_6",
+    "65_touching_comma_0", "8_touching_comma_5", "65_comma_0",
+])
 def test_real_comma_geometry_provides_two_retries_without_modifying_crop(name):
     with Image.open(FIXTURES / f"{name}.png") as image:
         before = np.array(image)
@@ -43,6 +46,8 @@ def test_decimal_evidence_rejects_integers_noise_and_multiple_marks(punctuation)
     ("360_comma_0", "3600", "360.0"),
     ("minus_1_comma_7", "-17", "-1.7"),
     ("1_comma_6", "16", "1.6"),
+    ("65_touching_comma_0", "650", "65.0"),
+    ("8_touching_comma_5", "85", "8.5"),
 ])
 def test_agreeing_high_confidence_integer_does_not_override_visible_comma(
     monkeypatch, fixture, raw, recovered,
@@ -78,7 +83,7 @@ def test_unresolved_mark_or_changed_digits_reports_uncertainty(monkeypatch, text
 def test_already_recognized_decimal_is_not_retried(monkeypatch):
     reader = PaddleLayout()
     monkeypatch.setattr(reader, "analyze", lambda *a, **k: pytest.fail("Unexpected retry"))
-    correct = LayoutResult("731", {"rec_text": "731.0", "rec_score": .92})
+    correct = LayoutResult("731.0", {"rec_text": "731.0", "rec_score": .92})
     with Image.open(FIXTURES / "731_comma_0.png") as image:
         assert reader._check_number_decimal(image, correct) is correct
 
@@ -95,3 +100,34 @@ def test_disagreeing_decimal_readings_are_not_accepted(monkeypatch):
     with Image.open(FIXTURES / "360_comma_0.png") as image:
         with pytest.raises(ExtractionError, match="decimal separator"):
             reader._check_number_decimal(image, LayoutResult("3600", {"rec_text": "3600"}))
+
+
+@pytest.mark.parametrize("texts,scores,expected", [
+    (["1", "1", "1"], [.78, .71, .79], "1"),
+    (["1", "7", "1"], [.9, .9, .9], ""),
+    (["1", "1", "1"], [.9, .6, .9], ""),
+    (["11", "11", "11"], [.9, .9, .9], ""),
+])
+def test_single_digit_recovery_requires_consistent_scaled_readings(
+    monkeypatch, texts, scores, expected,
+):
+    reader = PaddleLayout()
+    responses = iter(zip(texts, scores, strict=True))
+
+    def analyze(image, **options):
+        text, score = next(responses)
+        return LayoutResult(text, {"rec_text": text, "rec_score": score})
+
+    monkeypatch.setattr(reader, "analyze", analyze)
+    with Image.open(FIXTURES / "single_1.png") as image:
+        result = reader._recover_single_digit(image, LayoutResult("", {}))
+    assert result.markdown == expected
+
+
+def test_decimal_recovery_can_recover_an_empty_reading(monkeypatch):
+    reader = PaddleLayout()
+    monkeypatch.setattr(reader, "analyze", lambda *a, **k: LayoutResult(
+        "65.0", {"rec_text": "65.0", "rec_score": .95},
+    ))
+    with Image.open(FIXTURES / "65_comma_0.png") as image:
+        assert reader._check_number_decimal(image, LayoutResult("", {})).markdown == "65.0"

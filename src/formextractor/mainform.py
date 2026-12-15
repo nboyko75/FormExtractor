@@ -318,8 +318,10 @@ class MainForm:
         }
         self.area_buttons = {}
         for column, kind in enumerate(AREA_KINDS):
+            row = 1 if kind == "text_with_digits" else 0
+            column = max(0, column - 1)
             group = ttk.LabelFrame(area_controls, text=self.tr(f"area_type_{kind}"), padding=0)
-            group.grid(row=0, column=column, sticky="w", padx=(0 if column == 0 else 2, 0))
+            group.grid(row=row, column=column, sticky="w", padx=(0 if column == 0 else 2, 0))
             for action, plus in (("add", True), ("remove", False)):
                 button = ttk.Button(
                     group,
@@ -423,8 +425,14 @@ class MainForm:
                 + 20
             )
             if event.width < required:
-                self.save_areas_checkbox.grid(row=1, column=0, columnspan=4, pady=(4, 0))
+                area_controls.grid(columnspan=4)
+                self.ocr_language_label.grid(row=1, column=0, padx=(0, 4))
+                self.ocr_language_box.grid(row=1, column=1, columnspan=2)
+                self.save_areas_checkbox.grid(row=2, column=0, columnspan=4, pady=(4, 0))
             else:
+                area_controls.grid(columnspan=1)
+                self.ocr_language_label.grid(row=0, column=1, padx=(8, 4))
+                self.ocr_language_box.grid(row=0, column=2, columnspan=1)
                 self.save_areas_checkbox.grid(row=0, column=3, columnspan=1, pady=(0, 2))
 
         source_actions.bind("<Configure>", arrange_source_actions)

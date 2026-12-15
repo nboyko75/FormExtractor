@@ -48,7 +48,7 @@ class _ValueTextParser(HTMLParser):
             self.parts.append(data)
 
 
-def clean_recognized_text(text: str, *, kind: AreaKind = "text") -> str:
+def clean_recognized_text(text: str, *, kind: AreaKind = "text_with_digits") -> str:
     """Remove HTML markup and heading markers while retaining recognized values."""
     parser = _ValueTextParser()
     parser.feed(unescape(text))
@@ -57,6 +57,8 @@ def clean_recognized_text(text: str, *, kind: AreaKind = "text") -> str:
     # OCR also emits hashes without a separating space, or spaced sequences of
     # hashes. Remove every leading marker, but keep hashes inside text such as C#.
     text = re.sub(r"^[^\S\r\n]*(?:#[^\S\r\n]*)+", "", text, flags=re.MULTILINE).strip()
+    if kind == "text":
+        return "".join(char for char in text if not char.isdigit()).strip()
     if kind == "date":
         return format_recognized_date(text)
     if kind == "number":
@@ -83,8 +85,11 @@ def format_recognized_number(text: str) -> str:
         raise ExtractionError("Could not recognize one valid number")
     value = Decimal(candidate)
     if value == 0:
-        return "0"
-    return format(value, "f").rstrip("0").rstrip(".") if "." in candidate else str(value)
+        return "0.0" if "." in candidate else "0"
+    if "." in candidate:
+        normalized = format(value, "f").rstrip("0")
+        return normalized + "0" if normalized.endswith(".") else normalized
+    return str(value)
 
 
 def to_text(result: DocumentResult) -> str:

@@ -25,6 +25,26 @@ def area(number=1, page=1, x1=0.0, x2=0.5):
     return RecognitionArea(number=number, page=page, x1=x1, y1=0.0, x2=x2, y2=1.0)
 
 
+@pytest.mark.parametrize("kind,expected", [("text", "AB"), ("text_with_digits", "A12B3")])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_text_digit_filter_in_batch(image_path, no_text_detector, kind, expected, fallback):
+    class OCR:
+        def analyze(self, image, *, kind="text"):
+            return LayoutResult(
+                "<img>" if fallback else "<b>A12B3</b>",
+                {"overall_ocr_res": {"rec_texts": ["A12B3"]}},
+            )
+
+    selected = area().model_copy(update={"kind": kind})
+    assert RecognitionArea.model_validate_json(selected.model_dump_json()) == selected
+    result = recognize_batch(
+        str(image_path), [str(image_path)], [selected], "*",
+        layout=OCR(), text_detector=no_text_detector,
+    )
+    assert result.rows[0].error is None
+    assert result.rows[0].values == [expected]
+
+
 def test_portable_area_definitions_round_trip_and_clear(tmp_path):
     source = tmp_path / "form.scan.pdf"
     assert area_definition_path(source).name == "form.scan_areas.json"
@@ -68,7 +88,7 @@ class ColorOCR:
     def __init__(self):
         self.sizes = []
 
-    def analyze(self, image):
+    def analyze(self, image, *, kind="text_with_digits"):
         self.sizes.append(image.size)
         colors = image.getcolors()
         assert len(colors) == 1, "Pixels outside the selected area reached recognition"
@@ -103,7 +123,8 @@ def test_batch_crops_only_areas_scales_coordinates_and_orders_columns(tmp_path, 
     result = recognize_batch(
         str(source),
         list(map(str, sources)),
-        [area(3), area(1, x1=0.5, x2=1.0)],
+        [a.model_copy(update={"kind": "text_with_digits"})
+         for a in (area(3), area(1, x1=0.5, x2=1.0))],
         "*.png",
         language="uk",
         layout=layout,
@@ -186,14 +207,14 @@ def test_batch_missing_pages_and_unreadable_files_do_not_stop_other_files(
 )
 def test_recognized_values_omit_html_markup(image_path, no_text_detector, recognized, expected):
     class OCR:
-        def analyze(self, image):
+        def analyze(self, image, *, kind="text_with_digits"):
             return LayoutResult(markdown=recognized, data={})
 
     updates = []
     result = recognize_batch(
         str(image_path),
         [str(image_path)],
-        [area()],
+        [area().model_copy(update={"kind": "text_with_digits"})],
         "*.png",
         layout=OCR(),
         text_detector=no_text_detector,
@@ -209,7 +230,7 @@ def test_recognized_values_omit_html_markup(image_path, no_text_detector, recogn
 def test_image_placeholder_recovers_ocr_value_in_batch_and_live_updates(
     image_path, no_text_detector
 ):
-    kinds = ["text", "number", "date", "number", "number"]
+    kinds = ["text_with_digits", "number", "date", "number", "number"]
     expected = ["5423E3", "5426", "06.04.2026", "319320", "323260"]
     placeholder = '<div><img src="imgs/img_in_image_box_0_0_238_43.jpg" alt="Image" /></div>'
     evidence = LayoutResult(
@@ -510,7 +531,7 @@ def test_area_image_save_failure_keeps_results_and_continues(
     result = recognize_batch(
         str(paths[0]),
         list(map(str, paths)),
-        [area()],
+        [area().model_copy(update={"kind": "text_with_digits"})],
         "*.png",
         save_areas=True,
         layout=ColorOCR(),

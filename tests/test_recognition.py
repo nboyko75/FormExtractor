@@ -12,7 +12,8 @@ from formextractor.recognition import FieldRecognizer
 from formextractor.trocr import TrOCRLayout
 
 
-def test_source_routing_and_numeric_constraints(monkeypatch):
+@pytest.mark.parametrize("kind", ["text", "text_with_digits"])
+def test_source_routing_and_numeric_constraints(monkeypatch, kind):
     reader = FieldRecognizer(lang="uk")
     calls = []
     monkeypatch.setattr(reader, "_printed_text", lambda image: LayoutResult("print", {}))
@@ -24,9 +25,9 @@ def test_source_routing_and_numeric_constraints(monkeypatch):
 
     monkeypatch.setattr(PaddleLayout, "analyze_area", numeric)
     with Image.new("RGB", (50, 30)) as image:
-        assert reader.analyze_area(image, source_type="printed").markdown == "print"
-        assert reader.analyze_area(image, source_type="handwritten").markdown == "ink"
-        assert reader.analyze_area(image, source_type="all").markdown == "ink"
+        assert reader.analyze_area(image, kind=kind, source_type="printed").markdown == "print"
+        assert reader.analyze_area(image, kind=kind, source_type="handwritten").markdown == "ink"
+        assert reader.analyze_area(image, kind=kind, source_type="all").markdown == "ink"
         result = reader.analyze_area(image, kind="number", source_type="handwritten")
         assert result.markdown == "123"
         assert calls == [{"kind": "number", "source_type": "printed", "original_image": None}]

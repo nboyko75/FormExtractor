@@ -1026,15 +1026,19 @@ def test_source_actions_and_zoom_layout(form):
     )
     assert not form.zoom_in_button.cget("text")
     assert form.zoom_in_button.cget("image")
-    assert len(form.area_buttons) == 8
+    assert len(form.area_buttons) == 10
     for (kind, _), button in form.area_buttons.items():
         assert button.cget("image")
         assert button.master.cget("text") == form.tr(f"area_type_{kind}")
         assert button.winfo_ismapped()
         controls = button.master.master
         assert controls.master == form.ocr_language_box.master
-        assert controls.grid_info()["row"] == form.ocr_language_box.grid_info()["row"]
-        assert button.winfo_rootx() + button.winfo_width() <= form.ocr_language_label.winfo_rootx()
+        assert controls.grid_info()["row"] <= form.ocr_language_box.grid_info()["row"]
+        assert (
+            button.winfo_rootx() + button.winfo_width() <= form.ocr_language_label.winfo_rootx()
+            or button.winfo_rooty() + button.winfo_height()
+            <= form.ocr_language_label.winfo_rooty()
+        )
         assert not int(button.pack_info()["expand"])
         assert button.winfo_width() <= form.zoom_in_button.winfo_width()
         assert (
@@ -1150,7 +1154,7 @@ def test_draw_zoom_remove_and_restore_areas(form, image_path, tmp_path):
             top + first.y2 * height,
         ]
     )
-    assert form.canvas.itemcget(label, "text") == "1: Text"
+    assert form.canvas.itemcget(label, "text") == "1: Text (No digits)"
     draw_area(form, (0.7, 0.2), (0.9, 0.6))
     assert [area.number for area in form.area_editor.areas] == [1, 2]
     form.area_buttons["text", "remove"].invoke()
@@ -1208,7 +1212,7 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
         "Source type",
     ]
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Text", "Handwritten text"),
+        ("1", "Area 1", "Text (No digits)", "Handwritten text"),
         ("2", "Area 2", "Number", "Handwritten text"),
         ("3", "Area 3", "Date", "Handwritten text"),
     ]
@@ -1227,11 +1231,12 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     form.root.update()
     panel.begin_edit(str(id(first)), "kind")
     combo = panel.cell_editor
+    assert combo.cget("values")[:2] == ("Text (No digits)", "Text {With digits}")
     combo.tk.call("ttk::combobox::Post", str(combo))
     form.root.update()
     assert panel.cell_editor is combo
     combo.tk.call("ttk::combobox::Unpost", str(combo))
-    panel.cell_editor.current(1)
+    panel.cell_editor.current(2)
     panel.cell_editor.event_generate("<<ComboboxSelected>>")
     assert first.kind == "number"
     assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Number"
@@ -1296,7 +1301,7 @@ def test_areas_multi_selection_moves_and_deletes(form, image_path, selected_indi
     remaining = [original[i] for i in range(5) if i not in selected_indices]
     assert form.area_editor.areas == remaining
     assert [area.number for area in remaining] == list(range(1, len(remaining) + 1))
-    assert not panel.tree.selection()
+    assert len(panel.tree.selection()) == 1
     form.load_document(image_path)
     assert [area.model_dump() for area in form.area_editor.areas] == [
         area.model_dump() for area in remaining
@@ -1402,7 +1407,8 @@ def test_area_deletion_renumbers_all_pages_and_grid(form, tmp_path, from_panel):
         assert panel.delete_button.instate(["!disabled"])
         assert panel.delete_button.winfo_rooty() > panel.down_button.winfo_rooty()
         panel.delete_button.invoke()
-        assert panel.delete_button.instate(["disabled"])
+        assert panel.delete_button.instate(["!disabled"])
+        assert panel.selected_area() is form.area_editor.areas[0]
     else:
         form.area_buttons["text", "remove"].invoke()
         form.canvas.event_generate("<ButtonPress-1>", **area_point(form, 0.3, 0.4))

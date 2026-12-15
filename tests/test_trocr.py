@@ -63,7 +63,8 @@ def test_model_loading_reuse_and_inference(monkeypatch, language):
     layout = TrOCRLayout(lang=language)
     layout.prepare_areas([1])
     with Image.new("RGB", (40, 30), "black") as image:
-        for kind, reading in (("text", "123"), ("number", "123"), ("date", "11.12.2026")):
+        for kind, reading in (("text_with_digits", "123"), ("number", "123"),
+                              ("date", "11.12.2026")):
             assert layout.analyze_area(image, kind=kind).area_value(kind=kind) == reading
     assert len(calls) == 3
     assert loads == [("processor", MODELS[language]), ("model", MODELS[language])]

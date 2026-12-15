@@ -9,6 +9,36 @@ from formextractor.trocr import line_crops, remove_clipped_line_fragments
 SAMPLE = Path(__file__).parent / "data/text_fields/haysyn/area4_name.png"
 
 
+@pytest.mark.parametrize("row,main_top", [(1, 11), (2, 20), (3, 20), (4, 21),
+                                         (5, 16), (6, 7), (7, 13)])
+def test_table_description_does_not_recognize_top_fragments_as_a_line(row, main_top):
+    path = Path(__file__).parent / f"fixtures/table_text_fragments/row{row}.png"
+    with Image.open(path) as image:
+        before = np.array(image)
+        after = remove_clipped_line_fragments(image)
+        np.testing.assert_array_equal(after[main_top:], before[main_top:])
+        np.testing.assert_array_equal(image, before)
+        lines = list(line_crops(image))
+        try:
+            assert len(lines) == 1
+            assert lines[0].width > 200
+        finally:
+            for line in lines:
+                line.close()
+
+
+@pytest.mark.parametrize("symbol", ["+", "-"])
+def test_leading_sign_on_text_baseline_is_preserved(symbol):
+    with Image.new("RGB", (260, 60), "white") as image:
+        draw = ImageDraw.Draw(image)
+        draw.line((5, 30, 20, 30), fill="black", width=3)
+        if symbol == "+":
+            draw.line((12, 23, 12, 37), fill="black", width=3)
+        for x in range(35, 240, 25):
+            draw.rectangle((x, 15, x + 15, 45), outline="black", width=3)
+        np.testing.assert_array_equal(remove_clipped_line_fragments(image), np.asarray(image))
+
+
 @pytest.mark.parametrize("flip", [False, True])
 def test_reported_name_keeps_letters_and_dots_but_removes_other_row(flip):
     with Image.open(SAMPLE) as source:
