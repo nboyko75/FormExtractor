@@ -52,7 +52,7 @@ class AreasPanel(ttk.Frame):
         self.delete_button = ttk.Button(buttons, text="−", width=3, command=self.delete)
         self.delete_button.pack(pady=(4, 0))
         self.info_button = ttk.Button(
-            buttons, text="i", width=3,
+            buttons, text="ⓘ", width=3,
             command=lambda: show_regex_help(self, self.tr, preferences_path=preferences_path),
         )
         self.info_button.pack(pady=(4, 0))
