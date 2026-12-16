@@ -11,6 +11,7 @@ tk = pytest.importorskip("tkinter")
 
 from formextractor.areas import RecognitionArea  # noqa: E402
 from formextractor.mainform import MainForm, load_preview  # noqa: E402
+from formextractor.recognition_types import AREA_FORMATS  # noqa: E402
 from formextractor.schema import DocumentResult, PageResult  # noqa: E402
 
 
@@ -500,7 +501,8 @@ def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, 
         if suffix == ".txt":
             with destination.open(encoding="utf-8", newline="") as handle:
                 assert list(csv.reader(handle, delimiter=";")) == [
-                    [value or "" for value in row] for row in expected
+                    [" ".join((value or "").splitlines()) for value in row]
+                    for row in expected
                 ]
         else:
             with destination.open("rb") as handle:
@@ -508,6 +510,28 @@ def test_save_as_batch_formats(form, monkeypatch, image_path, tmp_path, suffix, 
                 assert [list(row) for row in workbook.active.values] == expected
                 assert workbook.active["B4"].data_type == "s"
                 workbook.close()
+
+
+@pytest.mark.parametrize("suffix", [".txt", ".json", ".xlsx"])
+def test_save_errors_per_input_document(form, monkeypatch, image_path, tmp_path, suffix):
+    from formextractor.areas import BatchResult, BatchRow
+
+    form.load_document(image_path)
+    form.result = BatchResult(
+        source=str(image_path), language="en", file_mask="*", areas=[], columns=[],
+        rows=[BatchRow(file=str(image_path), values=[], error="Area 1: no match")],
+    )
+    form._show_results(form.result)
+    destination = tmp_path / f"results{suffix}"
+    monkeypatch.setattr(
+        "formextractor.mainform.filedialog.asksaveasfilename", lambda **kwargs: str(destination)
+    )
+    form.save(suffix)
+    assert not form.test_errors
+    assert destination.exists()
+    assert (tmp_path / f"{image_path.name}_errors.txt").read_text(encoding="utf-8") == (
+        f"{image_path}: Area 1: no match\n"
+    )
 
 
 @pytest.mark.parametrize("delimiter", ["", "||", "\n", '"'])
@@ -591,7 +615,8 @@ def test_save_all_tables_and_pending_edits(
             if suffix == ".txt":
                 with path.open(encoding="utf-8", newline="") as handle:
                     assert list(csv.reader(handle, delimiter=";")) == [
-                        [value or "" for value in row] for row in rows
+                        [" ".join((value or "").splitlines()) for value in row]
+                        for row in rows
                     ]
             else:
                 saved = BatchResult.model_validate_json(path.read_text(encoding="utf-8"))
@@ -1195,6 +1220,68 @@ def test_areas_are_page_specific_and_drag_is_clamped(form, tmp_path):
     assert len(form.canvas.find_withtag("areas")) == 2
 
 
+def test_area_format_edits_validate_and_persist(form, image_path, monkeypatch):
+    form.root.deiconify()
+    form.root.update()
+    form.load_document(image_path)
+    draw_area(form, kind="text_with_digits")
+    form.root.update()
+    panel = form.areas_panel
+    area = form.area_editor.areas[0]
+    row = str(id(area))
+    assert panel.tree.set(row, "format") == "*"
+    panel.begin_edit(row, "format")
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "[A-Z]{3}")
+    panel.finish_edit()
+    assert area.format == "[A-Z]{3}"
+    form.root.update()
+    panel.begin_edit(row, "format")
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "[0-9]+")
+    panel.finish_edit(commit=False)
+    assert area.format == "[A-Z]{3}"
+    panel.begin_edit(row, "format")
+    panel.cell_editor.delete(0, "end")
+    panel.cell_editor.insert(0, "[")
+    errors = []
+    monkeypatch.setattr("formextractor.areas_panel.messagebox.showerror",
+                        lambda *args, **kwargs: errors.append(args))
+    panel.finish_edit()
+    assert errors and area.format == "[A-Z]{3}"
+    form.load_document(image_path)
+    assert form.area_editor.areas[0].format == "[A-Z]{3}"
+
+
+def test_regex_help_geometry_is_saved_and_restored(form):
+    from formextractor.settings import load_settings
+
+    form.root.deiconify()
+    form.root.update()
+    panel = form.areas_panel
+    assert panel.tree.heading("format", "text") == "Format"
+    assert panel.info_button.winfo_y() > panel.delete_button.winfo_y()
+    seen = []
+
+    def inspect_and_close():
+        window = next(child for child in panel.winfo_children() if isinstance(child, tk.Toplevel))
+        seen.append((window.geometry(), window.winfo_screenwidth(), window.winfo_screenheight()))
+        window.geometry("640x320+90+100")
+        window.update_idletasks()
+        window.tk.call(window.protocol("WM_DELETE_WINDOW"))
+
+    for _ in range(2):
+        form.root.after(200, inspect_and_close)
+        panel.info_button.invoke()
+    geometry, screen_width, screen_height = seen[0]
+    size, x, y = geometry.split("+")
+    width, height = map(int, size.split("x"))
+    assert abs(int(x) - (screen_width - width) // 2) <= 2
+    assert abs(int(y) - (screen_height - height) // 2) <= 2
+    assert seen[1][0] == "640x320+90+100"
+    assert load_settings(form.preferences_path)["regex_help_geometry"] == "640x320+90+100"
+
+
 def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     form.root.deiconify()
     form.root.update()
@@ -1209,12 +1296,13 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
         "Serial Number",
         "Name",
         "Type",
+        "Format",
         "Source type",
     ]
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Text (No digits)", "Handwritten text"),
-        ("2", "Area 2", "Number", "Handwritten text"),
-        ("3", "Area 3", "Date", "Handwritten text"),
+        ("1", "Area 1", "Text (No digits)", AREA_FORMATS["text"], "Handwritten text"),
+        ("2", "Area 2", "Decimal", AREA_FORMATS["number"], "Handwritten text"),
+        ("3", "Area 3", "Date", AREA_FORMATS["date"], "Handwritten text"),
     ]
     assert panel.winfo_rooty() > (
         form.results_panel.winfo_rooty() + form.results_panel.winfo_height()
@@ -1239,7 +1327,8 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     panel.cell_editor.current(2)
     panel.cell_editor.event_generate("<<ComboboxSelected>>")
     assert first.kind == "number"
-    assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Number"
+    assert first.recognition_format == AREA_FORMATS["number"]
+    assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Decimal"
     panel.begin_edit(str(id(first)), "source_type")
     combo = panel.cell_editor
     assert str(combo.cget("state")) == "readonly"
@@ -1255,7 +1344,9 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     assert form.area_editor.areas == [second, first, third]
     assert [area.number for area in form.area_editor.areas] == [1, 2, 3]
     assert panel.selected_area() is first
-    assert tree.item(str(id(first)), "values") == ("2", "Invoice total", "Number", "Printed text")
+    assert tree.item(str(id(first)), "values") == (
+        "2", "Invoice total", "Decimal", AREA_FORMATS["number"], "Printed text",
+    )
     panel.up_button.invoke()
     assert form.area_editor.areas == [first, second, third]
     assert panel.up_button.instate(["disabled"])
@@ -1264,9 +1355,9 @@ def test_areas_grid_edits_moves_and_restores_template(form, image_path):
     form.load_document(image_path)
     assert [area.model_dump() for area in form.area_editor.areas] == expected
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Number", "Handwritten text"),
-        ("2", "Invoice total", "Number", "Printed text"),
-        ("3", "Area 3", "Date", "Handwritten text"),
+        ("1", "Area 1", "Decimal", AREA_FORMATS["number"], "Handwritten text"),
+        ("2", "Invoice total", "Decimal", AREA_FORMATS["number"], "Printed text"),
+        ("3", "Area 3", "Date", AREA_FORMATS["date"], "Handwritten text"),
     ]
 
 
@@ -1416,7 +1507,7 @@ def test_area_deletion_renumbers_all_pages_and_grid(form, tmp_path, from_panel):
     assert (remaining.number, remaining.page) == (1, 2)
     tree = form.areas_panel.tree
     assert [tree.item(row, "values") for row in tree.get_children()] == [
-        ("1", "Area 1", "Date", "Handwritten text")
+        ("1", "Area 1", "Date", AREA_FORMATS["date"], "Handwritten text")
     ]
     form.turn_page(1)
     assert form.canvas.itemcget(form.canvas.find_withtag("areas")[1], "text") == "1: Date"

@@ -176,6 +176,7 @@ class AreaEditor:
         box = left + x1 * width, top + y1 * height, left + x2 * width, top + y2 * height
         color = {
             "text": "#d00000", "text_with_digits": "#d00000", "number": "#1556b8",
+            "integer": "#1556b8",
             "date": "#16713b", "table": "#8a32a8",
         }[kind]
         self.canvas.create_rectangle(

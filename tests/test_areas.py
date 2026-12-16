@@ -252,7 +252,9 @@ def test_image_placeholder_recovers_ocr_value_in_batch_and_live_updates(
     result = recognize_batch(
         str(image_path),
         [str(image_path)],
-        [area(n + 1).model_copy(update={"kind": kind}) for n, kind in enumerate(kinds)],
+        [area(n + 1).model_copy(update={
+            "kind": kind, "format": r"[-]?[0-9]+" if kind == "number" else None,
+        }) for n, kind in enumerate(kinds)],
         "*.png",
         layout=layout,
         text_detector=no_text_detector,
@@ -281,7 +283,6 @@ def test_image_placeholder_recovers_ocr_value_in_batch_and_live_updates(
         ("21032026", "21.03.2026"),
         ("20260321", "21.03.2026"),
         ("29/02/2024", "29.02.2024"),
-        ("---", ""),
     ],
 )
 def test_date_area_formats_and_cleans_values_before_publishing(
@@ -413,6 +414,46 @@ def test_no_area_or_empty_batch_never_runs_ocr():
         recognize_batch("scan.png", ["scan.png"], [], "*", layout=ColorOCR())
     with pytest.raises(ExtractionError, match="No supported files"):
         recognize_batch("scan.png", [], [area()], "*", layout=ColorOCR())
+
+
+@pytest.mark.parametrize("kind,value,valid", [
+    ("text_with_digits", "A12\nB3", True),
+    ("text", "Letters", True), ("text", "A12", False),
+    ("number", "-12.5", True), ("number", "12,5", True),
+    ("number", "12", True), ("number", "12.5x", False),
+    ("date", "31.12.2026", True), ("date", "32.12.2026", False),
+    ("date", "", False),
+])
+def test_area_default_formats_require_full_match(kind, value, valid):
+    selected = area().model_copy(update={"kind": kind})
+    if valid:
+        assert selected.validate_value(value) == value
+    else:
+        with pytest.raises(ExtractionError):
+            selected.validate_value(value)
+
+
+@pytest.mark.parametrize("pattern", ["[", "", "a{2,1}"])
+def test_invalid_area_formats_are_rejected(pattern):
+    with pytest.raises(ValueError, match="[Ff]ormat"):
+        RecognitionArea.model_validate({**area().model_dump(), "format": pattern})
+
+
+def test_custom_format_persists_and_rejects_mismatches(image_path, no_text_detector):
+    selected = area().model_copy(update={"kind": "text_with_digits", "format": "[A-Z]{2}[0-9]{3}"})
+    save_area_definitions(image_path, [selected])
+    restored = load_area_definitions(image_path)
+    assert restored == [selected]
+
+    class OCR:
+        def analyze(self, image, *, kind):
+            return LayoutResult("AB12", {})
+
+    result = recognize_batch(str(image_path), [str(image_path)], restored, "*",
+                             layout=OCR(), text_detector=no_text_detector)
+    assert result.rows[0].values == [None]
+    assert "does not match format" in result.rows[0].error
+    assert selected.validate_value("AB123") == "AB123"
 
 
 def test_mixed_area_types_reach_recognition_and_survive_saved_results(image_path, no_text_detector):

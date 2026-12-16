@@ -90,14 +90,43 @@ def export_contents(
         text = batch_text(value, tr) if isinstance(value, BatchResult) else to_text(value)
         return export_rows(value, text, tr)
 
+    contents: dict[Path, str | bytes] = {}
+    if isinstance(result, BatchResult):
+        errors = {}
+
+        def collect_errors(batch):
+            for row in batch.rows:
+                if row.error:
+                    errors.setdefault((row.file, row.error), None)
+            for table in batch.tables.values():
+                collect_errors(table)
+
+        collect_errors(result)
+        for file, error in errors:
+            error_path = destination.with_name(f"{Path(file).name}_errors.txt")
+            contents[error_path] = contents.get(error_path, "") + f"{file}: {error}\n"
+        if destination in contents:
+            raise ValueError("Output path conflicts with an input document's error report")
+
     if destination.suffix.lower() == ".xlsx":
-        return {destination: excel_content(rows(result), {
+        contents[destination] = excel_content(rows(result), {
             name: rows(table) for name, table in tables.items()
-        })}
+        })
+        return contents
     outputs = {destination: result}
     for index, table in enumerate(tables.values(), 1):
         path = destination.with_name(f"{destination.stem}_table{index}{destination.suffix}")
         outputs[path] = table
     if destination.suffix.lower() == ".json":
-        return {path: value.model_dump_json(indent=2) + "\n" for path, value in outputs.items()}
-    return {path: delimited_text(rows(value), delimiter) for path, value in outputs.items()}
+        contents.update({
+            path: value.model_dump_json(indent=2) + "\n" for path, value in outputs.items()
+        })
+    else:
+        for path, value in outputs.items():
+            text_rows = rows(value)
+            text_rows = [
+                [" ".join(cell.splitlines()) if cell is not None else None for cell in row]
+                for row in text_rows
+            ]
+            contents[path] = delimited_text(text_rows, delimiter)
+    return contents

@@ -201,6 +201,22 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   `Table2`, etc. Text and JSON also save each table to a separate file, for example
   `results_table1.txt` or `results_table1.json`. The main JSON retains its nested
   `tables` data as well. Pending cell edits in all tabs are committed before saving.
+  For each input document with recognition errors, saving also creates
+  `<original filename>_errors.txt` beside the results (for example, `scan.pdf_errors.txt`).
+  These UTF-8 reports include the errors without duplicate table-row messages.
+  Error reports identify the input filename. Text table exports include the File column
+  and put each row on its own line, replacing cell line breaks with spaces.
+  The areas grid has an editable **Format** column after **Type**. Defaults are `*`
+  (unrestricted text with digits), `[^0-9]+` (text without digits),
+  `[-]?[0-9]+([.,][0-9]+)?` (integers or decimal numbers), and
+  `(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}` (dates).
+  Patterns must match the entire recognition value. Common OCR confusions such as
+  `O`/`0`, `I`/`1`, `S`/`5`, and `B`/`8` are corrected when the pattern determines a
+  unique closest match. Missing digits are never invented, ambiguous corrections
+  remain errors, and dates must still be valid calendar dates. Custom precision and
+  separators are retained when required by the pattern. Unresolved mismatches leave
+  the value empty and produce an error report. Custom formats are saved with the template.
+  Default formats follow type changes; a custom format stays until edited again.
 - **Exit** closes the window and stops its recognition worker.
 
 The menu provides **File → Import, Recognize, Save, Settings, Exit** and **Help → App manual (F1), About**.

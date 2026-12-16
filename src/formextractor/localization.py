@@ -1,5 +1,6 @@
 """Desktop UI translations. Product names and document contents stay unchanged."""
 
+from .regex_help import LABELS
 from .settings import LANGUAGES
 
 TRANSLATIONS = {
@@ -11,6 +12,7 @@ TRANSLATIONS = {
         "area_serial_number": "Serial Number",
         "area_name": "Name",
         "area_type": "Type",
+        "area_format": "Format",
         "area_source_type": "Source type",
         "area_source_type_handwritten": "Handwritten text",
         "area_source_type_printed": "Printed text",
@@ -128,6 +130,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "PDF page {number} has invalid dimensions",
     },
     "de": {
+        "area_format": "Format",
         "select_template": "Vorlage auswählen",
         "select_folder": "Ordner auswählen",
         "input_folder_missing": "Eingabeordner existiert nicht: {name}",
@@ -263,6 +266,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "PDF-Seite {number} hat ungültige Abmessungen",
     },
     "fr": {
+        "area_format": "Format",
         "select_template": "Sélectionner un modèle",
         "select_folder": "Choisir un dossier",
         "input_folder_missing": "Le dossier source n'existe pas : {name}",
@@ -398,6 +402,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "Les dimensions de la page PDF {number} sont invalides",
     },
     "es": {
+        "area_format": "Formato",
         "select_template": "Seleccionar plantilla",
         "select_folder": "Seleccionar carpeta",
         "input_folder_missing": "La carpeta de entrada no existe: {name}",
@@ -526,6 +531,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "La página PDF {number} tiene dimensiones no válidas",
     },
     "pt": {
+        "area_format": "Formato",
         "select_template": "Selecionar modelo",
         "select_folder": "Selecionar pasta",
         "input_folder_missing": "A pasta de entrada não existe: {name}",
@@ -654,6 +660,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "A página PDF {number} tem dimensões inválidas",
     },
     "it": {
+        "area_format": "Formato",
         "select_template": "Seleziona modello",
         "select_folder": "Seleziona cartella",
         "input_folder_missing": "La cartella di input non esiste: {name}",
@@ -784,6 +791,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "La pagina PDF {number} ha dimensioni non valide",
     },
     "uk": {
+        "area_format": "Формат",
         "select_template": "Вибрати шаблон",
         "select_folder": "Вибрати папку",
         "input_folder_missing": "Вхідна папка не існує: {name}",
@@ -913,6 +921,7 @@ TRANSLATIONS = {
         "invalid_dimensions": "Сторінка PDF {number} має некоректні розміри",
     },
     "ru": {
+        "area_format": "Формат",
         "select_template": "Выбрать шаблон",
         "select_folder": "Выбрать папку",
         "input_folder_missing": "Входная папка не существует: {name}",
@@ -1048,6 +1057,12 @@ class Translator:
         self.language = language if language in LANGUAGES else "en"
 
     def __call__(self, key: str, **values) -> str:
+        if key in ("add_integer", "remove_integer", "add_number", "remove_number"):
+            return ("+ " if key.startswith("add_") else "− ") + LABELS[self.language][
+                key.endswith("integer")
+            ]
+        if key in ("area_type_number", "area_type_integer"):
+            return LABELS[self.language][key == "area_type_integer"]
         return TRANSLATIONS[self.language][key].format(**values)
 
     def error(self, error: Exception) -> str:

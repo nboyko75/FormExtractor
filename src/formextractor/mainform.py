@@ -445,7 +445,9 @@ class MainForm:
         self.right_panes.bind("<ButtonRelease-1>", self._schedule_preferences_save, add=True)
         right = ttk.Frame(self.right_panes, padding=(0, 0, 0, 8))
         self.right_panes.add(right, weight=3)
-        self.areas_panel = AreasPanel(self.right_panes, self.area_editor, self.tr)
+        self.areas_panel = AreasPanel(
+            self.right_panes, self.area_editor, self.tr, preferences_path=self.preferences_path,
+        )
         self.right_panes.add(self.areas_panel, weight=1)
         right.columnconfigure(0, weight=1)
         right.rowconfigure(1, weight=1)

@@ -1,13 +1,14 @@
 """Editable list of recognition areas, sharing the preview's template order."""
 
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from .recognition_types import AREA_KINDS, AREA_SOURCE_TYPES
+from .recognition_types import AREA_KINDS, AREA_SOURCE_TYPES, validate_area_format
+from .regex_help import show_regex_help
 from .widgets import ToolTip, bind_clipboard_shortcuts
 
 
 class AreasPanel(ttk.Frame):
-    def __init__(self, master, area_editor, tr):
+    def __init__(self, master, area_editor, tr, *, preferences_path=None):
         super().__init__(master, padding=(0, 8, 0, 0))
         self.area_editor = area_editor
         self.tr = tr
@@ -20,13 +21,14 @@ class AreasPanel(ttk.Frame):
             row=0, column=0, sticky="w", pady=(0, 6)
         )
         self.tree = ttk.Treeview(
-            self, columns=("number", "name", "kind", "source_type"),
+            self, columns=("number", "name", "kind", "format", "source_type"),
             show="headings", selectmode="extended", height=6
         )
         for column, title, width in (
             ("number", "area_serial_number", 110),
             ("name", "area_name", 180),
             ("kind", "area_type", 100),
+            ("format", "area_format", 230),
             ("source_type", "area_source_type", 170),
         ):
             self.tree.heading(column, text=tr(title))
@@ -49,6 +51,12 @@ class AreasPanel(ttk.Frame):
         self.down_button.pack()
         self.delete_button = ttk.Button(buttons, text="−", width=3, command=self.delete)
         self.delete_button.pack(pady=(4, 0))
+        self.info_button = ttk.Button(
+            buttons, text="i", width=3,
+            command=lambda: show_regex_help(self, self.tr, preferences_path=preferences_path),
+        )
+        self.info_button.pack(pady=(4, 0))
+        ToolTip(self.info_button, tr("area_format"))
         ToolTip(self.up_button, tr("area_move_up"))
         ToolTip(self.down_button, tr("area_move_down"))
         ToolTip(self.delete_button, tr("remove_area"))
@@ -91,6 +99,7 @@ class AreasPanel(ttk.Frame):
                     area.number,
                     area.name or self.tr("area_number", number=area.number),
                     self.tr(f"area_type_{area.kind}"),
+                    area.recognition_format,
                     self.tr(f"area_source_type_{area.source_type}"),
                 ),
             )
@@ -143,7 +152,7 @@ class AreasPanel(ttk.Frame):
 
     def _edit_clicked_cell(self, event):
         row = self.tree.identify_row(event.y)
-        column = {"#2": "name", "#3": "kind", "#4": "source_type"}.get(
+        column = {"#2": "name", "#3": "kind", "#4": "format", "#5": "source_type"}.get(
             self.tree.identify_column(event.x)
         )
         if row and column:
@@ -158,7 +167,7 @@ class AreasPanel(ttk.Frame):
 
     def begin_edit(self, row, column):
         self.finish_edit()
-        if not self.area_editor.enabled or column not in ("name", "kind", "source_type"):
+        if not self.area_editor.enabled or column not in ("name", "kind", "format", "source_type"):
             return
         area = self.rows.get(row)
         box = self.tree.bbox(row, column)
@@ -180,7 +189,9 @@ class AreasPanel(ttk.Frame):
             widget.bind("<<ComboboxSelected>>", lambda event: self.finish_edit())
         else:
             widget = ttk.Entry(self.tree)
-            widget.insert(0, area.name or self.tr("area_number", number=area.number))
+            widget.insert(0, area.recognition_format if column == "format" else (
+                area.name or self.tr("area_number", number=area.number)
+            ))
             widget.selection_range(0, "end")
         self.cell_editor = widget
         bind_clipboard_shortcuts(widget)
@@ -208,7 +219,7 @@ class AreasPanel(ttk.Frame):
             return
         widget = self.cell_editor
         area, column = self.edit_target
-        value = widget.get().strip()
+        value = widget.get() if column == "format" else widget.get().strip()
         self.cell_editor = self.edit_target = None
         widget.destroy()
         if not commit or not self.area_editor.enabled:
@@ -220,6 +231,14 @@ class AreasPanel(ttk.Frame):
                 source for source in AREA_SOURCE_TYPES
                 if self.tr(f"area_source_type_{source}") == value
             )
+        elif column == "format":
+            try:
+                validate_area_format(value)
+            except ValueError as exc:
+                messagebox.showerror(self.tr("area_format"), str(exc), parent=self)
+                return
+            if value == area.recognition_format:
+                return
         else:
             value = value or None
             if area.name is None and value == self.tr("area_number", number=area.number):

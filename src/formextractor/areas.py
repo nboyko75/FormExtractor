@@ -12,15 +12,16 @@ from pathlib import Path
 from typing import Literal
 
 from PIL import Image, ImageDraw
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .area_matching import AreaTemplate, PageMatcher, PageTemplate
 from .documents import IMAGE_EXTENSIONS, iter_pages
 from .errors import ExtractionError
+from .field_formats import fit_field_format
 from .field_images import remove_area_borders
-from .output import validate_output_path
+from .output import clean_recognized_text, validate_output_path
 from .paddle import PaddleLayout, PaddleTextDetector
-from .recognition_types import AreaKind, AreaSourceType
+from .recognition_types import AREA_FORMATS, AreaKind, AreaSourceType, validate_area_format
 from .schema import StrictModel
 from .table_rows import template_table_rows
 
@@ -30,11 +31,46 @@ class RecognitionArea(StrictModel):
     name: str | None = None
     page: int = Field(ge=1)
     kind: AreaKind = "text"
+    format: str | None = None
     source_type: AreaSourceType = "handwritten"
     x1: float = Field(ge=0, le=1, allow_inf_nan=False)
     y1: float = Field(ge=0, le=1, allow_inf_nan=False)
     x2: float = Field(ge=0, le=1, allow_inf_nan=False)
     y2: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+    @field_validator("format")
+    @classmethod
+    def valid_format(cls, value):
+        return validate_area_format(value) if value is not None else None
+
+    @property
+    def recognition_format(self) -> str:
+        return self.format if self.format is not None else AREA_FORMATS[self.kind]
+
+    def validate_value(self, value: str) -> str:
+        pattern = validate_area_format(self.recognition_format)
+        corrected = fit_field_format(value, pattern)
+        if corrected is None:
+            raise ExtractionError(f"Recognized value {value!r} does not match format {pattern!r}")
+        if self.kind == "date":
+            # A regex alone cannot reject dates such as 31 February.
+            clean_recognized_text(corrected, kind="date")
+        return corrected
+
+    def recognized_value(self, recognized) -> str:
+        # Repair before number parsing or digit removal can discard an OCR letter.
+        if self.kind == "text" and self.format is None:
+            return self.validate_value(recognized.area_value(kind=self.kind))
+        raw = recognized.area_value(kind="text_with_digits")
+        corrected = fit_field_format(raw, self.recognition_format)
+        if corrected is not None:
+            corrected = self.validate_value(corrected)
+            normalized = clean_recognized_text(corrected, kind=self.kind)
+            # Preserve custom precision/separators if normalization violates the format.
+            if fit_field_format(normalized, self.recognition_format) == normalized:
+                return normalized
+            return corrected
+        return self.validate_value(recognized.area_value(kind=self.kind))
 
     @model_validator(mode="after")
     def positive_size(self) -> "RecognitionArea":
@@ -465,9 +501,11 @@ def recognize_batch(
                                 recognized = (
                                     analyze_area(crop, **options)
                                     if area.kind == "text"
-                                    else analyze_area(crop, kind=area.kind, **options)
+                                    else analyze_area(crop, kind=(
+                                        "number" if area.kind == "integer" else area.kind
+                                    ), **options)
                                 )
-                                row.values[index] = recognized.area_value(kind=area.kind)
+                                row.values[index] = area.recognized_value(recognized)
                         except Exception as exc:
                             errors.append(f"{area.name or f'Area {area.number}'}: {exc}")
                             row.error = "; ".join(errors)

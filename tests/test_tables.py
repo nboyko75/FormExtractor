@@ -27,6 +27,23 @@ def test_full_containment_and_names():
     assert main_areas(areas) == [crossing, other_page]
 
 
+def test_custom_format_is_applied_to_every_table_row(image_path, no_text_detector):
+    class OCR:
+        def __init__(self):
+            self.values = iter(["AB", "A3", "CD"])
+
+        def analyze(self, image, *, kind):
+            return LayoutResult(next(self.values), {})
+
+    areas = [region(1, "table", y2=0.85),
+             region(2, "text_with_digits", y2=0.3, format="[A-Z]{2}")]
+    result = recognize_batch(str(image_path), [str(image_path)], areas, "*",
+                             layout=OCR(), text_detector=no_text_detector)
+    assert [row.values for row in result.tables["Table1"].rows] == [["AB"], [None], ["CD"]]
+    assert "Row2" in result.rows[0].error
+    assert "does not match format" in result.rows[0].error
+
+
 def test_table_requires_first_row(image_path):
     with pytest.raises(ExtractionError, match="first row"):
         recognize_batch(str(image_path), [str(image_path)], [region(1, "table")], "*")
@@ -37,13 +54,14 @@ def test_repeated_rows_and_partial_last_row(image_path, no_text_detector):
         def __init__(self):
             self.calls = 0
 
-        def analyze(self, image):
+        def analyze(self, image, *, kind):
             self.calls += 1
             return LayoutResult(str(self.calls), {})
 
     ocr = OCR()
     areas = [region(1, "table", y2=0.85),
-             region(2, x2=0.4, y2=0.3), region(3, x1=0.5, y2=0.3)]
+             region(2, "text_with_digits", x2=0.4, y2=0.3),
+             region(3, "text_with_digits", x1=0.5, y2=0.3)]
     progress = []
     table_updates = []
     result = recognize_batch(str(image_path), [str(image_path)], areas, "*",
