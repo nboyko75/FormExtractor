@@ -95,8 +95,10 @@ def show_regex_help(parent, tr, *, preferences_path=None):
     window.withdraw()
     window.title(labels[2])
     window.transient(parent.winfo_toplevel())
+    window.columnconfigure(0, weight=1)
+    window.rowconfigure(0, weight=1)
     content = ttk.Panedwindow(window, orient="vertical")
-    content.pack(fill="both", expand=True, padx=12, pady=12)
+    content.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
 
     def create_table(title, row, height):
         block = ttk.LabelFrame(content, text=title, padding=6)
@@ -141,7 +143,9 @@ def show_regex_help(parent, tr, *, preferences_path=None):
             return
         window.destroy()
 
-    ttk.Button(window, text=tr("close"), command=close).pack(pady=(0, 12))
+    ttk.Button(window, text=tr("close"), command=close).grid(
+        row=1, column=0, pady=(0, 12),
+    )
     window.bind("<Escape>", lambda event: close())
     window.protocol("WM_DELETE_WINDOW", close)
     window.update_idletasks()
