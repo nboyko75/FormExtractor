@@ -1263,16 +1263,33 @@ def test_regex_help_geometry_is_saved_and_restored(form):
     assert panel.info_button.winfo_y() > panel.delete_button.winfo_y()
     seen = []
     splits = []
+    column_widths = []
+    minimum_widths = []
+    saved_widths = []
 
     def inspect_and_close():
         window = next(child for child in panel.winfo_children() if isinstance(child, tk.Toplevel))
         panes = next(child for child in window.winfo_children()
                      if isinstance(child, tk.ttk.Panedwindow))
         splits.append((panes.sashpos(0), panes.winfo_height()))
+        tables = [child for block in panes.winfo_children() for child in block.winfo_children()
+                  if isinstance(child, tk.ttk.Treeview)]
+        column_widths.append([
+            [table.column(column, "width") for column in ("pattern", "meaning")]
+            for table in tables
+        ])
+        minimum_widths.append([table.column("pattern", "minwidth") for table in tables])
         seen.append((window.geometry(), window.winfo_screenwidth(), window.winfo_screenheight()))
         window.geometry("640x320+90+100")
         window.update()
         panes.sashpos(0, 100)
+        for table, width in zip(tables, (180, 240), strict=True):
+            table.column("pattern", width=width)
+        window.update_idletasks()
+        saved_widths.append([
+            [table.column(column, "width") for column in ("pattern", "meaning")]
+            for table in tables
+        ])
         window.tk.call(window.protocol("WM_DELETE_WINDOW"))
 
     for _ in range(2):
@@ -1286,6 +1303,13 @@ def test_regex_help_geometry_is_saved_and_restored(form):
     assert seen[1][0] == "640x320+90+100"
     assert load_settings(form.preferences_path)["regex_help_geometry"] == "640x320+90+100"
     assert splits[1][0] == 100
+    assert minimum_widths == [[150, 150], [150, 150]]
+    assert column_widths[1] == saved_widths[0]
+    assert [widths[0] for widths in column_widths[1]] == [180, 240]
+    assert load_settings(form.preferences_path)["regex_help_column_widths"] == {
+        name: dict(zip(("pattern", "meaning"), widths, strict=True))
+        for name, widths in zip(("common", "defaults"), saved_widths[1], strict=True)
+    }
     assert load_settings(form.preferences_path)["regex_help_split_fraction"] == (
         100 / splits[1][1]
     )

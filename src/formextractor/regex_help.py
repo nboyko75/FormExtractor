@@ -105,7 +105,7 @@ def show_regex_help(parent, tr, *, preferences_path=None):
                              show="headings", height=height)
         table.heading("pattern", text=labels[3])
         table.heading("meaning", text=labels[4])
-        table.column("pattern", width=400)
+        table.column("pattern", width=400, minwidth=150, stretch=False)
         table.column("meaning", width=320)
         scrollbar = ttk.Scrollbar(block, orient="vertical", command=table.yview)
         scrollbar.pack(side="right", fill="y")
@@ -130,6 +130,11 @@ def show_regex_help(parent, tr, *, preferences_path=None):
             update_settings({
                 "regex_help_geometry": window.geometry(),
                 "regex_help_split_fraction": content.sashpos(0) / content.winfo_height(),
+                "regex_help_column_widths": {
+                    name: {column: widget.column(column, "width")
+                           for column in ("pattern", "meaning")}
+                    for name, widget in (("common", table), ("defaults", defaults))
+                },
             }, preferences_path)
         except OSError as exc:
             messagebox.showerror(labels[2], str(exc), parent=window)
@@ -156,6 +161,16 @@ def show_regex_help(parent, tr, *, preferences_path=None):
     ratio = preferences.get("regex_help_split_fraction")
     if isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and 0 <= ratio <= 1:
         content.sashpos(0, round(content.winfo_height() * ratio))
+    widths = preferences.get("regex_help_column_widths")
+    if isinstance(widths, dict):
+        for name, widget in (("common", table), ("defaults", defaults)):
+            saved = widths.get(name)
+            if not isinstance(saved, dict):
+                continue
+            for column in ("pattern", "meaning"):
+                width = saved.get(column)
+                if isinstance(width, int) and not isinstance(width, bool) and width > 0:
+                    widget.column(column, width=max(width, widget.column(column, "minwidth")))
     window.grab_set()
     window.focus_set()
     parent.wait_window(window)
