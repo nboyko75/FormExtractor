@@ -3,7 +3,19 @@
 import re
 from tkinter import Toplevel, messagebox, ttk
 
+from .recognition_types import AREA_FORMATS
 from .settings import load_settings, update_settings
+
+SECTION_LABELS = {
+    "en": ("Common items", "Default formats"),
+    "de": ("Allgemeine Elemente", "Standardformate"),
+    "fr": ("Éléments courants", "Formats par défaut"),
+    "es": ("Elementos comunes", "Formatos predeterminados"),
+    "pt": ("Elementos comuns", "Formatos predefinidos"),
+    "it": ("Elementi comuni", "Formati predefiniti"),
+    "uk": ("Основні елементи", "Типові формати"),
+    "ru": ("Основные элементы", "Форматы по умолчанию"),
+}
 
 LABELS = {
     "en": ("Decimal", "Integer", "Format reference", "Pattern", "Meaning",
@@ -83,24 +95,42 @@ def show_regex_help(parent, tr, *, preferences_path=None):
     window.withdraw()
     window.title(labels[2])
     window.transient(parent.winfo_toplevel())
-    table = ttk.Treeview(window, columns=("pattern", "meaning"), show="headings", height=17)
-    table.heading("pattern", text=labels[3])
-    table.heading("meaning", text=labels[4])
-    table.column("pattern", width=150)
-    table.column("meaning", width=420)
+    content = ttk.Panedwindow(window, orient="vertical")
+    content.pack(fill="both", expand=True, padx=12, pady=12)
+
+    def create_table(title, row, height):
+        block = ttk.LabelFrame(content, text=title, padding=6)
+        content.add(block, weight=2 if row == 0 else 1)
+        table = ttk.Treeview(block, columns=("pattern", "meaning"),
+                             show="headings", height=height)
+        table.heading("pattern", text=labels[3])
+        table.heading("meaning", text=labels[4])
+        table.column("pattern", width=400)
+        table.column("meaning", width=320)
+        scrollbar = ttk.Scrollbar(block, orient="vertical", command=table.yview)
+        scrollbar.pack(side="right", fill="y")
+        table.configure(yscrollcommand=scrollbar.set)
+        table.pack(fill="both", expand=True)
+        return table
+
+    common_title, defaults_title = SECTION_LABELS[tr.language]
+    table = create_table(common_title, 0, 17)
     for pattern, meaning in zip(
         ("*", "[0-9]", "[^0-9]", "+", "(...)?", "[0-9]{4}"), labels[5:], strict=True,
     ):
         table.insert("", "end", values=(pattern, meaning))
     for pattern, meaning in zip(SYMBOLS, SYMBOL_MEANINGS[tr.language], strict=True):
         table.insert("", "end", values=(pattern, meaning))
-    scrollbar = ttk.Scrollbar(window, orient="vertical", command=table.yview)
-    scrollbar.pack(side="right", fill="y")
-    table.configure(yscrollcommand=scrollbar.set)
-    table.pack(fill="both", expand=True, padx=12, pady=12)
+    defaults = create_table(defaults_title, 1, len(AREA_FORMATS))
+    for kind, pattern in AREA_FORMATS.items():
+        defaults.insert("", "end", values=(pattern, tr(f"area_type_{kind}")))
+
     def close():
         try:
-            update_settings({"regex_help_geometry": window.geometry()}, preferences_path)
+            update_settings({
+                "regex_help_geometry": window.geometry(),
+                "regex_help_split_fraction": content.sashpos(0) / content.winfo_height(),
+            }, preferences_path)
         except OSError as exc:
             messagebox.showerror(labels[2], str(exc), parent=window)
             return
@@ -110,7 +140,8 @@ def show_regex_help(parent, tr, *, preferences_path=None):
     window.bind("<Escape>", lambda event: close())
     window.protocol("WM_DELETE_WINDOW", close)
     window.update_idletasks()
-    geometry = load_settings(preferences_path).get("regex_help_geometry")
+    preferences = load_settings(preferences_path)
+    geometry = preferences.get("regex_help_geometry")
     if not isinstance(geometry, str) or not re.fullmatch(
         r"[1-9]\d*x[1-9]\d*[+-]\d+[+-]\d+", geometry,
     ):
@@ -121,6 +152,10 @@ def show_regex_help(parent, tr, *, preferences_path=None):
     window.geometry(geometry)
     window.deiconify()
     window.wait_visibility()
+    window.update_idletasks()
+    ratio = preferences.get("regex_help_split_fraction")
+    if isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and 0 <= ratio <= 1:
+        content.sashpos(0, round(content.winfo_height() * ratio))
     window.grab_set()
     window.focus_set()
     parent.wait_window(window)

@@ -1262,12 +1262,17 @@ def test_regex_help_geometry_is_saved_and_restored(form):
     assert panel.tree.heading("format", "text") == "Format"
     assert panel.info_button.winfo_y() > panel.delete_button.winfo_y()
     seen = []
+    splits = []
 
     def inspect_and_close():
         window = next(child for child in panel.winfo_children() if isinstance(child, tk.Toplevel))
+        panes = next(child for child in window.winfo_children()
+                     if isinstance(child, tk.ttk.Panedwindow))
+        splits.append((panes.sashpos(0), panes.winfo_height()))
         seen.append((window.geometry(), window.winfo_screenwidth(), window.winfo_screenheight()))
         window.geometry("640x320+90+100")
-        window.update_idletasks()
+        window.update()
+        panes.sashpos(0, 100)
         window.tk.call(window.protocol("WM_DELETE_WINDOW"))
 
     for _ in range(2):
@@ -1280,6 +1285,10 @@ def test_regex_help_geometry_is_saved_and_restored(form):
     assert abs(int(y) - (screen_height - height) // 2) <= 2
     assert seen[1][0] == "640x320+90+100"
     assert load_settings(form.preferences_path)["regex_help_geometry"] == "640x320+90+100"
+    assert splits[1][0] == 100
+    assert load_settings(form.preferences_path)["regex_help_split_fraction"] == (
+        100 / splits[1][1]
+    )
 
 
 def test_areas_grid_edits_moves_and_restores_template(form, image_path):
