@@ -12,6 +12,11 @@ crops are numeric rows from the supplied Test2_areas.png. They reproduce a
 missed single digit, commas connected to digit strokes, and faint handwriting.
 Only the numeric crop pixels are retained; the montage labels are excluded.
 
+`test2_360_comma_0` and `test2_800_comma_0` are the reported
+Table1.Area4.Row4 and Table1.Area7.Row5 crops from Test2_areas.png.
+Their commas touch the preceding zero and need stronger separation during
+mark detection. The original digit pixels remain intact for OCR retries.
+
 Tests verify the recovery decision with controlled OCR responses and actual
 punctuation geometry, without downloading models. A real cached-model run also
 verified corrected readings for these crops.

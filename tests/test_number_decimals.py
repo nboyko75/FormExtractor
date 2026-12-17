@@ -15,6 +15,7 @@ FIXTURES = Path(__file__).parent / "fixtures/decimal_numbers"
 @pytest.mark.parametrize("name", [
     "360_comma_0", "731_comma_0", "minus_1_comma_7", "1_comma_6",
     "65_touching_comma_0", "8_touching_comma_5", "65_comma_0",
+    "test2_360_comma_0", "test2_800_comma_0",
 ])
 def test_real_comma_geometry_provides_two_retries_without_modifying_crop(name):
     with Image.open(FIXTURES / f"{name}.png") as image:
@@ -48,6 +49,8 @@ def test_decimal_evidence_rejects_integers_noise_and_multiple_marks(punctuation)
     ("1_comma_6", "16", "1.6"),
     ("65_touching_comma_0", "650", "65.0"),
     ("8_touching_comma_5", "85", "8.5"),
+    ("test2_360_comma_0", "3600", "360.0"),
+    ("test2_800_comma_0", "8000", "800.0"),
 ])
 def test_agreeing_high_confidence_integer_does_not_override_visible_comma(
     monkeypatch, fixture, raw, recovered,
@@ -86,6 +89,37 @@ def test_already_recognized_decimal_is_not_retried(monkeypatch):
     correct = LayoutResult("731.0", {"rec_text": "731.0", "rec_score": .92})
     with Image.open(FIXTURES / "731_comma_0.png") as image:
         assert reader._check_number_decimal(image, correct) is correct
+
+
+@pytest.mark.parametrize("score", [.738, .95, None])
+def test_touching_comma_retries_can_replace_only_a_low_confidence_digit(monkeypatch, score):
+    reader = PaddleLayout()
+    monkeypatch.setattr(reader, "analyze", lambda *a, **k: LayoutResult(
+        "800.0", {"rec_text": "800.0", "rec_score": .96},
+    ))
+    original = LayoutResult("8090", {"rec_text": "8090", "rec_score": score})
+    with Image.open(FIXTURES / "test2_800_comma_0.png") as image:
+        if score == .738:
+            result = reader._check_number_decimal(image, original)
+            assert result.markdown == "800.0"
+            assert result.data["original_number_reading"] == original.data
+            assert len(result.data["decimal_readings"]) == 2
+        else:
+            with pytest.raises(ExtractionError, match="decimal separator"):
+                reader._check_number_decimal(image, original)
+
+
+@pytest.mark.parametrize("replacement", ["80.0", "8000.0", "-800.0"])
+def test_weak_decimal_reading_preserves_digit_count_and_sign(monkeypatch, replacement):
+    reader = PaddleLayout()
+    monkeypatch.setattr(reader, "analyze", lambda *a, **k: LayoutResult(
+        replacement, {"rec_text": replacement, "rec_score": .96},
+    ))
+    with Image.open(FIXTURES / "test2_800_comma_0.png") as image:
+        with pytest.raises(ExtractionError, match="decimal separator"):
+            reader._check_number_decimal(
+                image, LayoutResult("8090", {"rec_text": "8090", "rec_score": .738}),
+            )
 
 
 def test_disagreeing_decimal_readings_are_not_accepted(monkeypatch):

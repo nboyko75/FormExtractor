@@ -17,6 +17,9 @@ from formextractor.paddle import LayoutResult
     ("text_with_digits", r"[A-Z]{2}[0-9]{3}", "A8O1S", "AB015"),
     ("number", r"[0-9]+,[0-9]{2}", "12,SO", "12,50"),
     ("text_with_digits", "*", "O1S", "O1S"),
+    ("text_with_digits", r"(ТПП|КСПП|КСП3П)\s(\d?\d)х(\d)х(\d+([.,]\d+)?)",
+     "TПП 3Oх2xO,32", "ТПП 30х2х0,32"),
+    ("text_with_digits", r"КСП3П [0-9]+х[0-9]+", "KCПЗП 1×4", "КСП3П 1х4"),
 ])
 def test_format_guided_corrections_reach_batch_results(
     image_path, no_text_detector, kind, pattern, raw, expected,
@@ -39,6 +42,10 @@ def test_ambiguous_corrections_are_not_guessed():
         fit_field_format("0", "[Oo]")
     assert fit_field_format("O", "[Oo]") == "O"
     assert fit_field_format("AB12", "[A-Z]{2}[0-9]{3}") is None
+    assert fit_field_format("3600", r"[0-9]+([.,][0-9]+)?") == "3600"
+    assert fit_field_format("8000", r"[0-9]+[.,][0-9]+") is None
+    with pytest.raises(ExtractionError, match="Ambiguous"):
+        fit_field_format("×", "[xх]")
 
 
 def test_invalid_calendar_date_is_not_repaired_into_a_different_date():

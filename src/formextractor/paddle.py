@@ -433,6 +433,12 @@ class PaddleLayout:
         variants = decimal_mark_variants(image)
         if len(variants) != 2:
             return result
+        original_score = result.data.get("rec_score")
+        # A weak initial reading can confuse a zero joined to a comma with a
+        # nine. Let two confident, separately scaled decimal retries resolve it.
+        weak_original = (
+            isinstance(original_score, (int, float)) and 0 <= original_score < .8
+        )
         readings = []
         for name, pixels in variants:
             with Image.fromarray(pixels[:, :, ::-1]) as prepared:
@@ -442,8 +448,13 @@ class PaddleLayout:
             if (
                 not isinstance(score, (int, float)) or score < .8
                 or not re.fullmatch(r"[+-]?[0-9]+[.,][0-9]+", text)
-                # Recover punctuation only, never invent or change digits/signs.
-                or (raw and re.sub(r"[.,\s]", "", text) != re.sub(r"\s", "", raw))
+                # Preserve digits/signs from reliable (or unscored) originals.
+                or (raw and not weak_original
+                    and re.sub(r"[.,\s]", "", text) != re.sub(r"\s", "", raw))
+                or (raw and weak_original and (
+                    len(re.findall(r"[0-9]", text)) != len(re.findall(r"[0-9]", raw))
+                    or re.sub(r"[0-9.,\s]", "", text) != re.sub(r"[0-9\s]", "", raw)
+                ))
             ):
                 break
             readings.append((name, reading))

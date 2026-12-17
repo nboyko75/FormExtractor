@@ -9,7 +9,7 @@ from .field_images import field_image_variants
 
 def decimal_mark_variants(image: Image.Image) -> list[tuple[str, np.ndarray]]:
     """Locate a low separator and retry its normalized ink at two resolutions."""
-    for erosion in (1, 2, 3):
+    for erosion in (1, 2, 3, 4):
         variants = _decimal_mark_variants(image, erosion)
         if variants:
             return variants
@@ -43,11 +43,11 @@ def _decimal_mark_variants(image: Image.Image, erosion: int):
     candidates = []
     for index, (_x, y, w, h, area) in enumerate(stats[1:], 1):
         if not (
-            max(3, body_area * .015) <= area <= body_area * .35
+            max(3, body_area * .015) <= area <= body_area * .4
             and 2 <= w <= body_height * .5
             and 2 <= h <= body_height * .65
             and y >= baseline - body_height * .4
-            and baseline - body_height * .2 <= y + h <= baseline + body_height * .5
+            and baseline - body_height * .2 <= y + h <= baseline + body_height * .65
         ):
             continue
         left = [i for i in bodies if centers[i, 0] < centers[index, 0]]
