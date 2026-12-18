@@ -776,7 +776,11 @@ def test_settings_close_discards_selection(form, action):
         dialog.window.focus_force()
         dialog.window.event_generate("<Escape>")
     assert not dialog.window.winfo_exists()
-    assert not form.preferences_path.exists()
+    from formextractor.settings import load_settings
+    saved = load_settings(form.preferences_path)
+    assert "interface_language" not in saved
+    assert "candidate_threshold" not in saved
+    assert "settings_geometry" in saved
     assert not form.restart_requested
     form.show_settings()
     assert form.settings_form.language.get() == "English"
@@ -793,6 +797,32 @@ def test_settings_unchanged_ok_does_not_restart(form, monkeypatch):
     assert not dialog.window.winfo_exists()
     assert not form.restart_requested
     assert warnings == []
+
+
+def test_settings_geometry_threshold_and_cancel(form, image_path):
+    from formextractor.settings import load_settings
+
+    form.show_settings()
+    dialog = form.settings_form
+    assert tuple(map(int, dialog.window.resizable())) == (1, 1)
+    assert float(dialog.threshold.get()) == .5
+    dialog.window.geometry('650x420+60+70')
+    dialog.window.update()
+    geometry = dialog.window.geometry()
+    dialog.threshold.set('.25')
+    dialog.apply()
+    assert load_settings(form.preferences_path)['candidate_threshold'] == .25
+    form.show_settings()
+    form.settings_form.window.update()
+    assert form.settings_form.window.geometry() == geometry
+    form.settings_form.threshold.set('.7')
+    form.settings_form.close()
+    assert load_settings(form.preferences_path)['candidate_threshold'] == .25
+    form.load_document(image_path)
+    add_test_area(form)
+    form.job_factory = FakeJob
+    form.recognize()
+    assert form.job.options['candidate_threshold'] == .25
 
 
 def test_settings_save_warns_and_stops_worker(form, image_path, monkeypatch):

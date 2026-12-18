@@ -6,15 +6,20 @@ from queue import Empty
 from .areas import RecognitionArea, recognize_batch
 from .pipeline import extract_document
 from .recognition import FieldRecognizer
+from .settings import candidate_threshold as validate_threshold
 
 
 def recognize_worker(
     source: str, messages, lang: str = "en", *, areas=None, sources=None, mask="*",
-    save_areas=False, layout=None,
+    save_areas=False, layout=None, candidate_threshold=None,
 ) -> None:
     try:
         if layout is None:
             layout = FieldRecognizer(lang=lang)
+        if isinstance(layout, FieldRecognizer):
+            layout.candidate_threshold = (
+                validate_threshold(candidate_threshold) if candidate_threshold is not None else None
+            )
         if areas is not None:
             result = recognize_batch(
                 source,
@@ -142,7 +147,7 @@ class SessionJob:
 class RecognitionJob:
     def __init__(
         self, source: str, *, lang: str = "en", areas=None, sources=None, mask="*",
-        save_areas=False,
+        save_areas=False, candidate_threshold=None,
     ) -> None:
         context = multiprocessing.get_context("spawn")
         self.messages = context.Queue()
@@ -150,7 +155,8 @@ class RecognitionJob:
         self.process = context.Process(
             target=recognize_worker,
             args=(source, self.messages, lang),
-            kwargs={"areas": areas, "sources": sources, "mask": mask, "save_areas": save_areas},
+            kwargs={"areas": areas, "sources": sources, "mask": mask, "save_areas": save_areas,
+                    "candidate_threshold": candidate_threshold},
             daemon=True,
         )
 

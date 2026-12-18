@@ -32,10 +32,12 @@ class FieldRecognizer(PaddleLayout):
         self.batch_size = max(1, batch_size)
         self._printed = None
         self.text_detector = PaddleTextDetector()
+        self.candidate_threshold = None
 
     def prepare_areas(self, areas):
         if any(
-            a.kind in ("text", "text_with_digits") and a.source_type in ("handwritten", "all")
+            (a.kind in ("text", "text_with_digits") or self.candidate_threshold is not None)
+            and a.kind != "table" and a.source_type in ("handwritten", "all")
             for a in areas
         ):
             self.handwriting.prepare_areas(areas)
@@ -80,7 +82,14 @@ class FieldRecognizer(PaddleLayout):
     ):
         started = perf_counter()
         try:
-            if kind not in ("text", "text_with_digits"):
+            if self.candidate_threshold is not None and source_type in ("handwritten", "all"):
+                from .candidate_scoring import recognize_candidate
+
+                result = recognize_candidate(
+                    self.handwriting, image, kind=kind, pattern=field_format,
+                    threshold=self.candidate_threshold,
+                )
+            elif kind not in ("text", "text_with_digits"):
                 result = super().analyze_area(
                     image, kind=kind, source_type="printed", original_image=original_image,
                 )

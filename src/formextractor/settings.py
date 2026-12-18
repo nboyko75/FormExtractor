@@ -1,4 +1,4 @@
-"""Per-user desktop preferences, independent of OCR configuration."""
+"""Per-user desktop, recognition and template preferences."""
 
 import json
 import os
@@ -15,6 +15,23 @@ LANGUAGES = {
     "uk": "Українська",
     "ru": "Русский",
 }
+
+
+def candidate_threshold(value=0.5):
+    """Validate the sequence probability threshold shared by UI and workers."""
+    if isinstance(value, bool):
+        raise ValueError("P(candidate | crop) must be between 0.01 and 0.9")
+    value = float(value)
+    if not 0.01 <= value <= 0.9:
+        raise ValueError("P(candidate | crop) must be between 0.01 and 0.9")
+    return value
+
+
+def load_candidate_threshold(path=None):
+    try:
+        return candidate_threshold(load_settings(path).get("candidate_threshold", 0.5))
+    except (ValueError, TypeError):
+        return 0.5
 
 
 def settings_path() -> Path:

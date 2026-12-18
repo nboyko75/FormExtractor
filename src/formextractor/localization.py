@@ -60,6 +60,15 @@ TRANSLATIONS = {
         "save_areas": "Save areas",
         "area_number": "Area {number}",
         "batch_error": "Error",
+        "recognition_settings": "Recognition",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Errors",
         "areas_ready": "Add recognition areas, set the file mask, then recognize matching files.",
         "areas_required": "Add at least one recognition area before recognizing.",
@@ -186,6 +195,15 @@ TRANSLATIONS = {
         "save_areas": "Bereiche speichern",
         "area_number": "Bereich {number}",
         "batch_error": "Fehler",
+        "recognition_settings": "Erkennung",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Fehler",
         "areas_ready": (
             "Erkennungsbereiche hinzufügen, Dateimaske festlegen und passende Dateien erkennen."
@@ -323,6 +341,15 @@ TRANSLATIONS = {
         "save_areas": "Enregistrer les zones",
         "area_number": "Zone {number}",
         "batch_error": "Erreur",
+        "recognition_settings": "Reconnaissance",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Erreurs",
         "areas_ready": (
             "Ajoutez des zones, définissez le filtre et lancez la reconnaissance des "
@@ -460,6 +487,15 @@ TRANSLATIONS = {
         "save_areas": "Guardar áreas",
         "area_number": "Área {number}",
         "batch_error": "Error",
+        "recognition_settings": "Reconocimiento",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Errores",
         "areas_ready": "Añada áreas, defina el filtro y reconozca los archivos coincidentes.",
         "areas_required": "Añada al menos un área antes de iniciar el reconocimiento.",
@@ -590,6 +626,15 @@ TRANSLATIONS = {
         "save_areas": "Guardar áreas",
         "area_number": "Área {number}",
         "batch_error": "Erro",
+        "recognition_settings": "Reconhecimento",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Erros",
         "areas_ready": "Adicione áreas, defina o filtro e reconheça os ficheiros correspondentes.",
         "areas_required": "Adicione pelo menos uma área antes de iniciar o reconhecimento.",
@@ -720,6 +765,15 @@ TRANSLATIONS = {
         "save_areas": "Salva aree",
         "area_number": "Area {number}",
         "batch_error": "Errore",
+        "recognition_settings": "Riconoscimento",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Errori",
         "areas_ready": "Aggiungi aree, imposta il filtro e riconosci i file corrispondenti.",
         "areas_required": "Aggiungi almeno un’area prima di avviare il riconoscimento.",
@@ -852,6 +906,15 @@ TRANSLATIONS = {
         "save_areas": "Зберігати області",
         "area_number": "Область {number}",
         "batch_error": "Помилка",
+        "recognition_settings": "Розпізнавання",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Помилки",
         "areas_ready": "Додайте області, задайте маску файлів і розпізнайте відповідні файли.",
         "areas_required": "Додайте хоча б одну область перед розпізнаванням.",
@@ -983,6 +1046,15 @@ TRANSLATIONS = {
         "save_areas": "Сохранять области",
         "area_number": "Область {number}",
         "batch_error": "Ошибка",
+        "recognition_settings": "Распознавание",
+        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_hint": (
+            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
+            "Among four OCR beams and format-compatible variants, select the minimum P "
+            "strictly below this threshold. If none qualify, report an error. "
+            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Printed fields keep their existing recognition path."
+        ),
         "errors": "Ошибки",
         "areas_ready": "Добавьте области, задайте маску файлов и распознайте подходящие файлы.",
         "areas_required": "Добавьте хотя бы одну область перед распознаванием.",

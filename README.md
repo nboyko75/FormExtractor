@@ -226,6 +226,16 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 - **Exit** closes the window and stops its recognition worker.
 
 The menu provides **File → Import, Recognize, Save, Settings, Exit** and **Help → App manual (F1), About**.
+
+The Settings window can be resized and remembers its size and position, including
+when closed with Cancel. Its **Recognition** panel contains **P(candidate | crop)**
+(0.01–0.9, default 0.5). For handwritten fields (including numbers and dates),
+the desktop scores four TrOCR beam candidates and their format-compatible repairs
+and decimal-separator variants. It selects the **minimum probability strictly below
+the threshold**, as requested; if none qualify, the field reports an error.
+These are full-vocabulary sequence likelihoods including BOS/EOS, not normalized
+beam scores or calibrated accuracy. Printed fields retain their existing OCR path.
+The setting applies to the next recognition request without restarting the app.
 The menu actions perform the same actions as the corresponding buttons; Recognize
 and Save become available when areas and results are ready. About shows the application
 version and author contact details, using the same layout as DocExplorer. App manual

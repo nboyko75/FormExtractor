@@ -1,15 +1,16 @@
 """Settings and About windows for the desktop application."""
 
+import re
 import sys
 import tkinter as tk
 import webbrowser
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from xml.etree import ElementTree
 
-from .settings import LANGUAGES
-from .widgets import bind_clipboard_shortcuts
+from .settings import LANGUAGES, candidate_threshold
+from .widgets import ToolTip, bind_clipboard_shortcuts
 
 WEBSITE = "https://nboyko75.github.io/NBWebsite/"
 
@@ -43,15 +44,20 @@ def prepare_dialog(window: tk.Toplevel, owner: tk.Misc) -> None:
 
 
 class SettingsForm:
-    def __init__(self, owner, tr, on_close) -> None:
+    def __init__(self, owner, tr, on_close, *, threshold=0.5, geometry=None,
+                 on_geometry=None) -> None:
         self.window = tk.Toplevel(owner)
         self.window.title(tr("settings").rstrip("."))
         self.on_close = on_close
+        self.tr = tr
+        self.on_geometry = on_geometry
+        self.threshold = tk.StringVar(master=self.window, value=str(threshold))
         self.language = tk.StringVar(master=self.window, value=LANGUAGES[tr.language])
         notebook = ttk.Notebook(self.window)
         notebook.pack(fill="both", expand=True, padx=16, pady=16)
         main = ttk.Frame(notebook, padding=20)
         notebook.add(main, text=tr("main"))
+        main.columnconfigure(0, weight=1)
         ttk.Label(main, text=tr("language")).grid(row=0, column=0, sticky="w", pady=(0, 8))
         self.language_box = ttk.Combobox(
             main,
@@ -62,6 +68,17 @@ class SettingsForm:
         )
         self.language_box.grid(row=1, column=0, sticky="ew")
         bind_clipboard_shortcuts(self.language_box)
+        self.recognition_panel = ttk.LabelFrame(main, text=tr("recognition_settings"), padding=12)
+        self.recognition_panel.grid(row=2, column=0, sticky="ew", pady=(20, 0))
+        self.recognition_panel.columnconfigure(1, weight=1)
+        ttk.Label(self.recognition_panel, text="P(candidate | crop)").grid(row=0, column=0)
+        self.threshold_box = ttk.Spinbox(
+            self.recognition_panel, from_=0.01, to=0.9, increment=0.01,
+            textvariable=self.threshold, width=10,
+        )
+        self.threshold_box.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        bind_clipboard_shortcuts(self.threshold_box)
+        self.threshold_tooltip = ToolTip(self.threshold_box, tr("candidate_threshold_hint"))
         buttons = ttk.Frame(self.window, padding=(16, 0, 16, 16))
         buttons.pack(fill="x")
         self.cancel_button = ttk.Button(buttons, text=tr("cancel"), command=self.close)
@@ -72,12 +89,30 @@ class SettingsForm:
         self.window.bind("<Escape>", lambda event: self.close())
         self.window.bind("<Return>", lambda event: self.apply())
         prepare_dialog(self.window, owner)
+        self.window.resizable(True, True)
+        self.window.minsize(self.window.winfo_reqwidth(), self.window.winfo_reqheight())
+        if isinstance(geometry, str) and re.fullmatch(r"\d+x\d+[+-]\d+[+-]\d+", geometry):
+            self.window.geometry(geometry)
         self.language_box.focus_set()
 
     def close(self) -> None:
+        if self.on_geometry is not None:
+            try:
+                self.on_geometry(self.window.geometry())
+            except OSError as exc:
+                messagebox.showerror(self.tr("settings_error"), self.tr.error(exc),
+                                     parent=self.window)
+                return
         self.window.destroy()
 
     def apply(self) -> None:
+        try:
+            candidate_threshold(self.threshold.get())
+        except ValueError:
+            messagebox.showerror(self.tr("settings_error"), self.tr("candidate_threshold_error"),
+                                 parent=self.window)
+            self.threshold_box.focus_set()
+            return
         code = next(code for code, name in LANGUAGES.items() if name == self.language.get())
         self.on_close(code)
 

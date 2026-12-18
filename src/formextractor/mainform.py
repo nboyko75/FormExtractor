@@ -39,7 +39,14 @@ from .results_panel import ErrorsPanel, ResultsPanel
 from .rotation import pdf_rotation_base, rotate_areas, rotate_page, rotated_document
 from .rotation_control import RotationControl
 from .schema import DocumentResult
-from .settings import load_language, load_settings, save_language, update_settings
+from .settings import (
+    candidate_threshold,
+    load_candidate_threshold,
+    load_language,
+    load_settings,
+    save_language,
+    update_settings,
+)
 from .widgets import (
     ToolTip,
     arrow_icon,
@@ -907,6 +914,7 @@ class MainForm:
                 sources=[str(source) for source in sources],
                 mask=self.file_mask.get(),
                 save_areas=self.save_areas.get(),
+                candidate_threshold=load_candidate_threshold(self.preferences_path),
             )
             self.job.start()
             self._start_batch_results()
@@ -1127,14 +1135,31 @@ class MainForm:
         if self.settings_form is not None and self.settings_form.window.winfo_exists():
             self.settings_form.window.lift()
             return
-        self.settings_form = SettingsForm(self.root, self.tr, self.apply_language)
+        self.settings_form = SettingsForm(
+            self.root, self.tr, self.apply_language,
+            threshold=load_candidate_threshold(self.preferences_path),
+            geometry=load_settings(self.preferences_path).get("settings_geometry"),
+            on_geometry=self._save_settings_geometry,
+        )
+
+    def _save_settings_geometry(self, geometry):
+        update_settings({"settings_geometry": geometry}, self.preferences_path)
 
     def apply_language(self, language: str) -> None:
+        if language != self.tr.language and not self._confirm_discard_edits():
+            return
+        try:
+            update_settings({
+                "candidate_threshold": candidate_threshold(self.settings_form.threshold.get()),
+                "settings_geometry": self.settings_form.window.geometry(),
+            }, self.preferences_path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(self.tr("settings_error"), self.tr.error(exc),
+                                 parent=self.settings_form.window)
+            return
         if language == self.tr.language:
             self.settings_form.window.destroy()
             self.settings_form = None
-            return
-        if not self._confirm_discard_edits():
             return
         if not self._persist_settings():
             return
@@ -1199,6 +1224,8 @@ class MainForm:
         }
         if self.split_initialized and self.panes.winfo_width() > 1:
             changes["split_fraction"] = self.panes.sashpos(0) / self.panes.winfo_width()
+        if self.settings_form is not None and self.settings_form.window.winfo_exists():
+            changes["settings_geometry"] = self.settings_form.window.geometry()
         if self.areas_split_initialized and self.right_panes.winfo_height() > 1:
             changes["areas_split_fraction"] = (
                 self.right_panes.sashpos(0) / self.right_panes.winfo_height()

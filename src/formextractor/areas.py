@@ -498,8 +498,8 @@ def recognize_batch(
                                 )
                                 if isinstance(layout, PaddleLayout):
                                     options["source_type"] = area.source_type
-                                if (area.format is not None
-                                    and area.kind in ("text", "text_with_digits")
+                                if ((area.format is not None
+                                     or getattr(layout, "candidate_threshold", None) is not None)
                                     and getattr(layout, "supports_field_format", False)):
                                     options["field_format"] = area.recognition_format
                                 recognized = (
