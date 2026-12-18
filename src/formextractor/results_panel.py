@@ -1,8 +1,10 @@
 """Scrollable recognition results with edits shared by every export format."""
 
+from pathlib import Path
 from tkinter import font, ttk
+from tkinter.scrolledtext import ScrolledText
 
-from .areas import BatchResult, batch_headers, batch_text
+from .areas import BatchResult, batch_headers
 from .exports import delimited_text, export_rows
 from .output import to_text
 from .widgets import bind_clipboard_shortcuts
@@ -75,10 +77,12 @@ class ResultsPanel(ttk.Frame):
     def rows(self):
         if self.result is None:
             return []
-        text = (
-            batch_text(self.result, self.tr) if isinstance(self.result, BatchResult)
-            else to_text(self.result)
-        )
+        if isinstance(self.result, BatchResult):
+            width = len(self.result.columns) + 1
+            return [batch_headers(self.result, self.tr)[:width]] + [
+                [Path(row.file).name, *row.values] for row in self.result.rows
+            ]
+        text = to_text(self.result)
         return export_rows(self.result, text, self.tr)
 
     def show(self, result):
@@ -86,8 +90,7 @@ class ResultsPanel(ttk.Frame):
         self.result = result
         self.modified = False
         if isinstance(result, BatchResult):
-            headers = batch_headers(result, self.tr)
-            values = self.rows()[1:]
+            headers, *values = self.rows()
         else:
             values = self.rows()
             width = max((len(row) for row in values), default=0)
@@ -188,3 +191,41 @@ class ResultsPanel(ttk.Frame):
             self.clipboard_clear()
             self.clipboard_append(delimited_text(selected, "\t"))
         return "break"
+
+
+class ErrorsPanel(ttk.Frame):
+    """Selectable, multiline diagnostics from the main result and every table."""
+
+    def __init__(self, master, tr):
+        super().__init__(master)
+        self.tr = tr
+        self.messages = []
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.text = ScrolledText(self, wrap="word", state="disabled", width=40, height=8)
+        self.text.grid(row=0, column=0, sticky="nsew")
+        bind_clipboard_shortcuts(self.text)
+
+    def show(self, result, *, clear=False):
+        if clear:
+            self.messages.clear()
+        entries = []
+
+        def collect(batch, label):
+            if not isinstance(batch, BatchResult):
+                return
+            for index, row in enumerate(batch.rows, 1):
+                if row.error:
+                    entries.append(f"{row.file} — {label} [{index}]\n{row.error}")
+            for name, table in batch.tables.items():
+                collect(table, name)
+
+        collect(result, self.tr("main"))
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", "\n\n".join([*entries, *self.messages]))
+        self.text.configure(state="disabled")
+
+    def add_error(self, result, file, message):
+        self.messages.append(f"{file}\n{message}" if file else message)
+        self.show(result)

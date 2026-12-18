@@ -60,6 +60,7 @@ TRANSLATIONS = {
         "save_areas": "Save areas",
         "area_number": "Area {number}",
         "batch_error": "Error",
+        "errors": "Errors",
         "areas_ready": "Add recognition areas, set the file mask, then recognize matching files.",
         "areas_required": "Add at least one recognition area before recognizing.",
         "no_matches": "No supported files match the file mask.",
@@ -185,6 +186,7 @@ TRANSLATIONS = {
         "save_areas": "Bereiche speichern",
         "area_number": "Bereich {number}",
         "batch_error": "Fehler",
+        "errors": "Fehler",
         "areas_ready": (
             "Erkennungsbereiche hinzufügen, Dateimaske festlegen und passende Dateien erkennen."
         ),
@@ -321,6 +323,7 @@ TRANSLATIONS = {
         "save_areas": "Enregistrer les zones",
         "area_number": "Zone {number}",
         "batch_error": "Erreur",
+        "errors": "Erreurs",
         "areas_ready": (
             "Ajoutez des zones, définissez le filtre et lancez la reconnaissance des "
             "fichiers correspondants."
@@ -457,6 +460,7 @@ TRANSLATIONS = {
         "save_areas": "Guardar áreas",
         "area_number": "Área {number}",
         "batch_error": "Error",
+        "errors": "Errores",
         "areas_ready": "Añada áreas, defina el filtro y reconozca los archivos coincidentes.",
         "areas_required": "Añada al menos un área antes de iniciar el reconocimiento.",
         "no_matches": "Ningún archivo compatible coincide con el filtro.",
@@ -586,6 +590,7 @@ TRANSLATIONS = {
         "save_areas": "Guardar áreas",
         "area_number": "Área {number}",
         "batch_error": "Erro",
+        "errors": "Erros",
         "areas_ready": "Adicione áreas, defina o filtro e reconheça os ficheiros correspondentes.",
         "areas_required": "Adicione pelo menos uma área antes de iniciar o reconhecimento.",
         "no_matches": "Nenhum ficheiro suportado corresponde ao filtro.",
@@ -715,6 +720,7 @@ TRANSLATIONS = {
         "save_areas": "Salva aree",
         "area_number": "Area {number}",
         "batch_error": "Errore",
+        "errors": "Errori",
         "areas_ready": "Aggiungi aree, imposta il filtro e riconosci i file corrispondenti.",
         "areas_required": "Aggiungi almeno un’area prima di avviare il riconoscimento.",
         "no_matches": "Nessun file supportato corrisponde al filtro.",
@@ -846,6 +852,7 @@ TRANSLATIONS = {
         "save_areas": "Зберігати області",
         "area_number": "Область {number}",
         "batch_error": "Помилка",
+        "errors": "Помилки",
         "areas_ready": "Додайте області, задайте маску файлів і розпізнайте відповідні файли.",
         "areas_required": "Додайте хоча б одну область перед розпізнаванням.",
         "no_matches": "Немає підтримуваних файлів, що відповідають масці.",
@@ -976,6 +983,7 @@ TRANSLATIONS = {
         "save_areas": "Сохранять области",
         "area_number": "Область {number}",
         "batch_error": "Ошибка",
+        "errors": "Ошибки",
         "areas_ready": "Добавьте области, задайте маску файлов и распознайте подходящие файлы.",
         "areas_required": "Добавьте хотя бы одну область перед распознаванием.",
         "no_matches": "Нет поддерживаемых файлов, соответствующих маске.",

@@ -35,7 +35,7 @@ from .localization import Translator
 from .ocr_languages import OCR_LANGUAGES
 from .output import validate_output_path, write_output
 from .recognition_types import AREA_KINDS
-from .results_panel import ResultsPanel
+from .results_panel import ErrorsPanel, ResultsPanel
 from .rotation import pdf_rotation_base, rotate_areas, rotate_page, rotated_document
 from .rotation_control import RotationControl
 from .schema import DocumentResult
@@ -461,6 +461,8 @@ class MainForm:
         self.result_tabs.grid(row=1, column=0, sticky="nsew")
         self.results_panel = ResultsPanel(self.result_tabs, self.tr, self._persist_settings)
         self.result_tabs.add(self.results_panel, text=self.tr("main"))
+        self.errors_panel = ErrorsPanel(self.result_tabs, self.tr)
+        self.result_tabs.add(self.errors_panel, text=self.tr("errors"))
         self.table_panels = {}
 
         actions = ttk.Frame(right)
@@ -910,6 +912,7 @@ class MainForm:
             self._start_batch_results()
         except Exception as exc:
             self._finish_job()
+            self._show_recognition_error(exc)
             messagebox.showerror(self.tr("start_error"), self.tr.error(exc), parent=self.root)
             return
         self.status.set(self.tr("recognizing_file", name=sources[0].name))
@@ -940,6 +943,7 @@ class MainForm:
                     ] + table.rows
                     self.table_panels[name].show(current)
                     self.table_panels[name].enabled = False
+                    self.errors_panel.show(self.result)
                     self.poll_id = self.root.after(1, self._poll_job)
                     return
                 if kind == "row_result":
@@ -973,13 +977,19 @@ class MainForm:
             )
         except Exception as exc:
             self.status.set(self.tr("failed_status"))
+            self._show_recognition_error(exc)
             messagebox.showerror(self.tr("failed"), self.tr.error(exc), parent=self.root)
         finally:
             if self.poll_id is None:
                 self._finish_job()
 
+    def _show_recognition_error(self, error):
+        self.errors_panel.add_error(self.result, self.source, self.tr.error(error))
+        self.result_tabs.select(self.errors_panel)
+
     def _show_results(self, result):
         self.results_panel.show(result)
+        self.errors_panel.show(result, clear=True)
         for panel in self.table_panels.values():
             panel.destroy()
         self.table_panels.clear()
@@ -988,7 +998,7 @@ class MainForm:
                 panel = ResultsPanel(self.result_tabs, self.tr)
                 panel.show(table)
                 panel.enabled = True
-                self.result_tabs.add(panel, text=name)
+                self.result_tabs.insert(self.errors_panel, panel, text=name)
                 self.table_panels[name] = panel
 
     def _start_batch_results(self) -> None:
@@ -1022,6 +1032,7 @@ class MainForm:
         else:
             self.result.rows.append(row)
         self.results_panel.show(self.result)
+        self.errors_panel.show(self.result)
         self.results_panel.enabled = False
 
     def _finish_job(self) -> None:

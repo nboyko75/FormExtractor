@@ -330,6 +330,8 @@ def test_worker_error_recovers_controls(form, image_path):
     form.root.after_cancel(form.poll_id)
     form._poll_job()
     assert form.test_errors[-1] == ("Recognition failed", "PaddleOCR is not installed")
+    assert "PaddleOCR is not installed" in form.errors_panel.text.get("1.0", "end")
+    assert form.result_tabs.select() == str(form.errors_panel)
     assert form.recognize_button.instate(["!disabled"])
     assert form.save_button.instate(["disabled"])
     assert job.closed
@@ -421,7 +423,7 @@ def test_results_table_edits_cancel_copy_and_lock(form, image_path):
     form.root.deiconify()
     form.root.update()
     assert [panel.tree.heading(c, "text") for c in panel.tree["columns"]] == [
-        "File", "Identifier", form.tr("batch_error"),
+        "File", "Identifier",
     ]
     panel.begin_edit("0", 0)
     assert panel.cell_editor is None
@@ -438,10 +440,11 @@ def test_results_table_edits_cancel_copy_and_lock(form, image_path):
     panel.cell_editor.insert(0, "00999")
     panel._end_edit()
     assert panel.modified
-    assert panel.tree.item("0", "values") == (image_path.name, "00999", "Area 2: no match")
+    assert panel.tree.item("0", "values") == (image_path.name, "00999")
     panel.tree.selection_set("0")
     panel._copy(None)
-    assert "\t00999\t" in panel.clipboard_get()
+    assert "\t00999\r\n" in panel.clipboard_get()
+    assert "no match" not in panel.clipboard_get()
     panel.enabled = False
     panel.begin_edit("0", 1)
     assert panel.cell_editor is None
@@ -1998,11 +2001,63 @@ def test_table_results_tabs(form, image_path):
                          areas=[], columns=[], rows=[], tables={"Table1": table})
     form._show_results(result)
     assert [form.result_tabs.tab(tab, "text") for tab in form.result_tabs.tabs()] == [
-        "Main", "Table1"]
+        "Main", "Table1", "Errors"]
     assert form.table_panels["Table1"].rows()[1][1] == "cell"
     assert list(form.area_buttons)[-2:] == [("table", "add"), ("table", "remove")]
     form._show_results(None)
-    assert len(form.result_tabs.tabs()) == 1
+    assert len(form.result_tabs.tabs()) == 2
+
+
+def test_errors_tab_updates_streamed_rows_and_clears_on_restart(form, image_path):
+    from formextractor.areas import BatchRow
+
+    form.load_document(image_path)
+    add_test_area(form)
+    form.job_factory = FakeJob
+    form.recognize()
+    row = BatchRow(file=str(image_path), values=[None], error="Area 1: unreadable\nDetails")
+    form.job.message = ("row_result", row.model_dump_json())
+    form.root.after_cancel(form.poll_id)
+    form._poll_job()
+    text = form.errors_panel.text.get("1.0", "end")
+    assert str(image_path) in text and "Main [1]" in text
+    assert row.error in text
+    assert form.errors_panel.text.cget("state") == "disabled"
+    form.errors_panel.text.tag_add("sel", "1.0", "end-1c")
+    form.errors_panel.text.event_generate("<<Copy>>")
+    assert row.error in form.errors_panel.text.clipboard_get()
+    form.errors_panel.text.insert("end", "changed")
+    assert form.errors_panel.text.get("1.0", "end") == text
+    assert form.results_panel.tree.item("0", "values") == (image_path.name, "")
+
+    row.error = "Area 1: format mismatch"
+    form.job.message = ("row_result", row.model_dump_json())
+    form.root.after_cancel(form.poll_id)
+    form._poll_job()
+    assert "unreadable" not in form.errors_panel.text.get("1.0", "end")
+    form.stop_recognition()
+    assert row.error in form.errors_panel.text.get("1.0", "end")
+    form.recognize()
+    assert form.errors_panel.text.get("1.0", "end").strip() == ""
+
+
+def test_errors_tab_includes_table_rows(form, image_path):
+    from formextractor.areas import BatchResult, BatchRow
+
+    table = BatchResult(
+        source=str(image_path), language="en", file_mask="*", areas=[], columns=[],
+        rows=[BatchRow(file=str(image_path), values=[], error="Cell unreadable")],
+    )
+    result = table.model_copy(deep=True)
+    result.rows[0].error = "Main error"
+    result.tables["Table1"] = table
+    form._show_results(result)
+    text = form.errors_panel.text.get("1.0", "end")
+    assert "Main [1]\nMain error" in text
+    assert "Table1 [1]\nCell unreadable" in text
+    assert form.table_panels["Table1"].rows() == [["File"], [image_path.name]]
+    form._show_results(None)
+    assert form.errors_panel.text.get("1.0", "end").strip() == ""
 
 
 def test_fixed_recognizer_has_no_engine_selector(form, image_path):
@@ -2035,7 +2090,8 @@ def test_table_results_stream_and_survive_stop(form, image_path):
     table = form.result.tables["Table1"].model_copy(deep=True)
     for filename, value in ((str(image_path), "First"), (str(image_path), "Updated"),
                             ("second.png", "Second file")):
-        table.rows = [BatchRow(file=filename, values=[value])]
+        error = "Table1.Area1: uncertain character" if value == "Updated" else None
+        table.rows = [BatchRow(file=filename, values=[value], error=error)]
         form.job.message = ("table_result", ("Table1", table.model_dump_json()))
         form.root.after_cancel(form.poll_id)
         form._poll_job()
@@ -2043,12 +2099,16 @@ def test_table_results_stream_and_survive_stop(form, image_path):
         assert form.table_panels["Table1"] is panel
         assert form.result_tabs.select() == str(panel)
         assert value in str(panel.rows())
+        if error:
+            assert error in form.errors_panel.text.get("1.0", "end")
     assert len(form.result.tables["Table1"].rows) == 2
     form.stop_recognition()
     assert panel.enabled
     assert "Updated" in str(panel.rows())
     assert "Second file" in str(panel.rows())
+    assert "uncertain character" in form.errors_panel.text.get("1.0", "end")
     form.recognize()
     assert form.result.tables["Table1"].rows == []
     assert "Updated" not in str(form.table_panels["Table1"].rows())
+    assert "uncertain character" not in form.errors_panel.text.get("1.0", "end")
     assert not form.test_errors

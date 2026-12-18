@@ -191,7 +191,9 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   unfinished areas remain empty. Recognition can be started again immediately.
 - The right pane shows a scrollable results table styled like the areas panel,
   with one row per file and one column per area, ordered by area number. Errors appear
-  in a separate column. Results update during recognition; after completion or Stop,
+  in a separate **Errors** tab, with the source file, result/table name and row number.
+  The tab updates during recognition and retains worker failure messages.
+  Results update during recognition; after completion or Stop,
   double-click a value to correct it. Enter commits the edit and Escape cancels it.
   Select rows and press Ctrl+C to copy them with their headers as tab-separated text.
 - **Save...** offers `.txt`, `.json`, and `.xlsx` exports, defaulting to `.txt`.
@@ -212,7 +214,11 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
   `(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}` (dates).
   Patterns must match the entire recognition value. Common OCR confusions such as
   `O`/`0`, `I`/`1`, `S`/`5`, and `B`/`8` are corrected when the pattern determines a
-  unique closest match. Missing digits are never invented, ambiguous corrections
+  unique best match. Corrections use heuristic character similarity scores and a
+  minimum score of 0.85 per substitution; the highest-scoring complete match wins.
+  The Python helper `fit_field_format` accepts a `min_similarity` override.
+  These scores are not OCR confidence probabilities. Missing digits are never invented,
+  equally scored alternatives and unrelated or unreadable characters
   remain errors, and dates must still be valid calendar dates. Custom precision and
   separators are retained when required by the pattern. Unresolved mismatches leave
   the value empty and produce an error report. Custom formats are saved with the template.
