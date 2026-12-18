@@ -20,6 +20,7 @@ dependencies = [
     "sentencepiece==0.2.1",
     "torch>=2.6,<3",
     "transformers>=4.46,<5",
+    "regex>=2024.11.6",
 ]
 
 [project.optional-dependencies]

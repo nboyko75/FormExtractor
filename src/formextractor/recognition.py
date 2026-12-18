@@ -17,6 +17,8 @@ from .trocr import TrOCRLayout, line_crops
 
 
 class FieldRecognizer(PaddleLayout):
+    supports_field_format = True
+
     def __init__(self, *, lang="en", device=None, batch_size=8):
         # Paddle and Torch may have different GPU runtimes. Keep Paddle on CPU;
         # opting into CUDA accelerates the expensive handwriting generator.
@@ -73,7 +75,9 @@ class FieldRecognizer(PaddleLayout):
             for line in lines:
                 line.close()
 
-    def analyze_area(self, image, *, kind="text", source_type="printed", original_image=None):
+    def analyze_area(
+        self, image, *, kind="text", source_type="printed", original_image=None, field_format=None,
+    ):
         started = perf_counter()
         try:
             if kind not in ("text", "text_with_digits"):
@@ -81,7 +85,8 @@ class FieldRecognizer(PaddleLayout):
                     image, kind=kind, source_type="printed", original_image=original_image,
                 )
             elif source_type in ("handwritten", "all"):
-                result = self.handwriting.analyze_area(image)
+                options = {"field_format": field_format} if field_format else {}
+                result = self.handwriting.analyze_area(image, **options)
             else:
                 result = self._printed_text(image)
             result.data["recognition_seconds"] = perf_counter() - started

@@ -20,6 +20,10 @@ from formextractor.paddle import LayoutResult
     ("text_with_digits", r"(ТПП|КСПП|КСП3П)\s(\d?\d)х(\d)х(\d+([.,]\d+)?)",
      "TПП 3Oх2xO,32", "ТПП 30х2х0,32"),
     ("text_with_digits", r"КСП3П [0-9]+х[0-9]+", "KCПЗП 1×4", "КСП3П 1х4"),
+    ("text_with_digits", r"(ТПП|КСПП|КСП3П)\s(\d?\d)х(\d)х(\d+([.,]\d+)?)",
+     "ТПП 30 х 2 + 0,32", "ТПП 30х2х0,32"),
+    ("text_with_digits", r"(ТПП|КСПП|КСП3П)\s(\d?\d)х(\d)х(\d+([.,]\d+)?)",
+     "ТПП 30 х 2 70, 4", "ТПП 30х2х0,4"),
 ])
 def test_format_guided_corrections_reach_batch_results(
     image_path, no_text_detector, kind, pattern, raw, expected,
@@ -57,6 +61,12 @@ def test_invalid_calendar_date_is_not_repaired_into_a_different_date():
 def test_correction_search_is_bounded():
     with pytest.raises(ExtractionError, match="Too many"):
         fit_field_format("0" * 100, "[Oo]+")
+
+
+def test_separator_repairs_do_not_create_digits_or_remove_signs():
+    assert fit_field_format("1х2", r"[0-9]+") is None
+    assert fit_field_format("+12", r"[0-9]+") is None
+    assert fit_field_format("ТПП 30х2х032", r"ТПП \d+х\d+х\d+,\d+") is None
 
 
 @pytest.mark.parametrize("value", ["-12", "12.5", "12,5"])

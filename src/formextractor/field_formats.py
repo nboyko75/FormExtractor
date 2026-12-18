@@ -22,6 +22,9 @@ _ALTERNATIVES = {
                              if other != char))
     for group in _GROUPS for char in group
 }
+# Handwritten multiplication signs can look like a plus, seven or Cyrillic У.
+# These are one-way repairs to an explicit format separator, never to digits.
+_SEPARATORS = {char: "хx×Х" for char in "+7УуYy"}
 
 
 def _format_alphabet(pattern):
@@ -74,17 +77,26 @@ def fit_field_format(value: str, pattern: str) -> str | None:
     }.get(pattern)
     if alphabet is None:
         alphabet = _format_alphabet(pattern)
-    for source, whitespace_cost in ((value, 0), (re.sub(r"\s+", "", value), 1)):
-        choices = [(char, *(other for other in _ALTERNATIVES.get(char, ())
-                            if alphabet is None or other in alphabet)) for char in source]
-        # Bound correction work; never choose from an incompletely searched set.
-        if prod(map(len, choices)) > 4096:
-            raise ExtractionError("Too many possible format corrections; review the value")
-        for characters in product(*choices):
-            candidate = "".join(characters)
-            if re.fullmatch(pattern, candidate):
-                cost = whitespace_cost + sum(a != b for a, b in zip(source, candidate, strict=True))
-                matches[candidate] = min(cost, matches.get(candidate, cost))
+    # Treat whitespace runs independently: a format can require the space after
+    # a product name while disallowing spaces around its dimensions.
+    source = re.sub(r"\s+", " ", value)
+    choices = []
+    for char in source:
+        alternatives = list(_ALTERNATIVES.get(char, ()))
+        if alphabet is not None:
+            alternatives.extend(other for other in _SEPARATORS.get(char, ()) if other in alphabet)
+        choices.append(tuple(dict.fromkeys((
+            char, *(other for other in alternatives if alphabet is None or other in alphabet),
+            *(("",) if char.isspace() else ()),
+        ))))
+    # Bound correction work; never choose from an incompletely searched set.
+    if prod(map(len, choices)) > 4096:
+        raise ExtractionError("Too many possible format corrections; review the value")
+    for characters in product(*choices):
+        candidate = "".join(characters)
+        if re.fullmatch(pattern, candidate):
+            cost = sum(a != b for a, b in zip(source, characters, strict=True))
+            matches[candidate] = min(cost, matches.get(candidate, cost))
     if not matches:
         return None
     minimum = min(matches.values())

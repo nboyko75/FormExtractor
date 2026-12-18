@@ -1,0 +1,12 @@
+{
+  "format": "(ТПП|КСПП|КСП3П)\\s(\\d?\\d)х(\\d)х(\\d+([.,]\\d+)?)",
+  "rows": [
+    {"image": "row1.png", "previous": "ТПП 30 х 2 + 0,32", "expected": "ТПП 30х2х0,32"},
+    {"image": "row2.png", "previous": "ТПП 30 х 2 70, 4", "expected": "ТПП 30х2х0,4"},
+    {"image": "row3.png", "previous": "IIIl 20 х 2х0,4", "expected": "ТПП 20х2х0,4"},
+    {"image": "row4.png", "previous": "ТП 20Х 2703г", "expected": "ТПП 20х2х0,32"},
+    {"image": "row5.png", "previous": "ТП 10 У 27 0, 32", "expected": "ТПП 10х2х0,32"},
+    {"image": "row6.png", "previous": "ТПП/ОХ гУС4", "expected": "ТПП 10х2х0,4"},
+    {"image": "row7.png", "previous": "ТКСПП ЗП 1х 4 хЧ хад", "expected": "КСП3П 1х4х0,9"}
+  ]
+}

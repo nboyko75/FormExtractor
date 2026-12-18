@@ -1,9 +1,12 @@
 """Local TrOCR recognition of cropped lines, with language-specific checkpoints."""
 
+import re
+
 import numpy as np
 from PIL import ImageOps
 
 from .errors import ExtractionError
+from .field_formats import fit_field_format
 from .paddle import LayoutResult
 
 MODELS = {
@@ -98,6 +101,8 @@ def line_crops(image):
 
 
 class TrOCRLayout:
+    supports_field_format = True
+
     def __init__(self, *, lang="en", device="cpu", batch_size=8):
         self.lang = lang
         self.device = device
@@ -133,9 +138,11 @@ class TrOCRLayout:
         if areas:
             self._load()
 
-    def analyze_area(self, image, *, kind="text"):
+    def analyze_area(self, image, *, kind="text", field_format=None):
         readings = []
         lines = []
+        constrained = False
+        original = []
         try:
             lines = list(line_crops(image))
             for offset in range(0, len(lines), self.batch_size):
@@ -149,10 +156,41 @@ class TrOCRLayout:
                 if self.device != "cpu":
                     pixels = pixels.to(self.device)
                 with torch.inference_mode():
-                    tokens = self._model.generate(pixels, max_new_tokens=128)
+                    tokens = self._model.generate(pixels, max_new_tokens=128, use_cache=True)
                 decoded = self._processor.batch_decode(tokens, skip_special_tokens=True)
                 if len(decoded) != len(batch):
                     raise ExtractionError("TrOCR returned an unexpected number of lines")
+                original.extend(decoded)
+                if field_format and field_format != "*" and len(lines) == 1:
+                    from .format_decoding import format_token_constraint, has_digit_evidence
+
+                    raw = decoded[0].strip()
+                    try:
+                        repaired = fit_field_format(raw, field_format)
+                    except ExtractionError:
+                        repaired = None
+                    if repaired is not None:
+                        decoded = [repaired]
+                    else:
+                        constraint = format_token_constraint(
+                            field_format, self._processor.tokenizer,
+                        )
+                        if constraint is not None:
+                            with torch.inference_mode():
+                                tokens = self._model.generate(
+                                    pixels, max_new_tokens=128, num_beams=4, use_cache=True,
+                                    prefix_allowed_tokens_fn=constraint,
+                                )
+                            decoded = self._processor.batch_decode(tokens, skip_special_tokens=True)
+                            if len(decoded) != 1 or not re.fullmatch(field_format, decoded[0].strip()):
+                                raise ExtractionError(
+                                    "TrOCR could not complete the field format; review the value"
+                                )
+                            if not has_digit_evidence(raw, decoded[0]):
+                                raise ExtractionError(
+                                    "Format-guided OCR changed uncertain digits; review the value"
+                                )
+                            constrained = True
                 readings.extend(text.strip() for text in decoded)
         except ExtractionError:
             raise
@@ -163,6 +201,8 @@ class TrOCRLayout:
                 line.close()
         return LayoutResult("\n".join(readings), {
             "engine": "TrOCR", "model": MODELS.get(self.lang), "language": self.lang,
+            "format_guided": constrained,
+            "original_readings": original,
         })
 
     analyze = analyze_area
