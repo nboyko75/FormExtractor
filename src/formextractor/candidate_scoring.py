@@ -44,7 +44,17 @@ def select_candidate(candidates, threshold):
     eligible = [item for item in candidates if confidences.get(item[0], 0) >= threshold
                 and math.isfinite(item[1])]
     if not eligible:
-        raise ExtractionError("No OCR candidate meets the minimum confidence threshold")
+        message = "No OCR candidate meets the minimum confidence threshold"
+        finite = [item for item in candidates if math.isfinite(item[1])]
+        if finite:
+            nearest, _ = min(finite, key=lambda item: (-item[1], item[0]))
+            message += (f"\nNearest result: {nearest!r}"
+                        f"\nCandidate confidence: {confidences[nearest]:.6g}"
+                        f"\nRequired minimum confidence: {threshold:.6g}")
+        else:
+            message += ("\nNearest result: unavailable (no finite candidate scores)"
+                        f"\nRequired minimum confidence: {threshold:.6g}")
+        raise ExtractionError(message)
     return min(eligible, key=lambda item: (-item[1], item[0]))
 
 

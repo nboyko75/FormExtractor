@@ -64,10 +64,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errors",
@@ -200,10 +200,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Fehler",
@@ -347,10 +347,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Erreurs",
@@ -494,10 +494,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errores",
@@ -634,10 +634,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Erros",
@@ -774,10 +774,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errori",
@@ -916,10 +916,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Помилки",
@@ -1057,10 +1057,10 @@ TRANSLATIONS = {
         "candidate_threshold_label": "Minimum confidence",
         "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
-            "Select the most likely format-valid value at or above this threshold. "
-            "Confidence compares distinct candidates; comma/dot spellings count once. "
-            "A single candidate has confidence 1; this is not calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5).\n"
+            "Select the most likely format-valid value at or above this threshold.\n"
+            "Confidence compares distinct candidates; comma/dot spellings count once.\n"
+            "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Ошибки",

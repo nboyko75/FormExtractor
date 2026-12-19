@@ -71,15 +71,12 @@ class SettingsForm:
         bind_clipboard_shortcuts(self.language_box)
         self.recognition_tab = ttk.Frame(notebook, padding=20)
         notebook.add(self.recognition_tab, text=tr("recognition_settings"))
-        self.recognition_tab.columnconfigure(0, weight=1)
-        self.recognition_panel = ttk.LabelFrame(
-            self.recognition_tab, text=tr("recognition_settings"), padding=12,
+        self.recognition_tab.columnconfigure(1, weight=1)
+        ttk.Label(self.recognition_tab, text=tr("candidate_threshold_label")).grid(
+            row=0, column=0, sticky="w",
         )
-        self.recognition_panel.grid(row=0, column=0, sticky="ew")
-        self.recognition_panel.columnconfigure(1, weight=1)
-        ttk.Label(self.recognition_panel, text=tr("candidate_threshold_label")).grid(row=0, column=0)
         self.threshold_box = ttk.Spinbox(
-            self.recognition_panel, from_=0.01, to=0.9, increment=0.01,
+            self.recognition_tab, from_=0.01, to=0.9, increment=0.01,
             textvariable=self.threshold, width=10,
         )
         self.threshold_box.grid(row=0, column=1, sticky="ew", padx=(12, 0))

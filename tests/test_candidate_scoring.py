@@ -33,6 +33,22 @@ def test_decimal_aliases_do_not_split_confidence_or_gain_votes():
     assert select_candidate(scores, .8)[0] == '75,0'
 
 
+def test_threshold_error_reports_best_reading_and_both_confidence_values():
+    with pytest.raises(ExtractionError) as error:
+        select_candidate([('other', math.log(.4)), ('best', math.log(.6))], .8)
+    message = str(error.value)
+    assert "Nearest result: 'best'" in message
+    assert 'Candidate confidence: 0.6' in message
+    assert 'Required minimum confidence: 0.8' in message
+
+
+def test_threshold_error_without_scores_reports_unavailable_result():
+    with pytest.raises(ExtractionError) as error:
+        select_candidate([('invalid', math.nan)], .5)
+    assert 'Nearest result: unavailable' in str(error.value)
+    assert 'Required minimum confidence: 0.5' in str(error.value)
+
+
 def test_nonfinite_scores_never_supply_confidence():
     scores = [('nan', math.nan), ('infinite', math.inf), ('impossible', -math.inf)]
     with pytest.raises(ExtractionError, match='minimum confidence'):

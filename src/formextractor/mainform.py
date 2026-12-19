@@ -464,7 +464,8 @@ class MainForm:
         ttk.Label(result_header, text=self.tr("result"), font=("Segoe UI", 12, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 6)
         )
-        self.result_tabs = ttk.Notebook(right)
+        ttk.Style(right).configure("Results.TNotebook.Tab", padding=(12, 6))
+        self.result_tabs = ttk.Notebook(right, style="Results.TNotebook")
         self.result_tabs.grid(row=1, column=0, sticky="nsew")
         self.results_panel = ResultsPanel(self.result_tabs, self.tr, self._persist_settings)
         self.result_tabs.add(self.results_panel, text=self.tr("main"))
