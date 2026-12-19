@@ -37,6 +37,16 @@ def candidate_confidences(candidates):
             for text, score in candidates if math.isfinite(score)}
 
 
+def candidate_details(candidates):
+    confidences = candidate_confidences(candidates)
+    ordered = sorted((item for item in candidates if math.isfinite(item[1])),
+                     key=lambda item: (-item[1], item[0]))
+    if not ordered:
+        return '\nNearest candidate: unavailable; confidence: unavailable'
+    return ''.join(f'\nCandidate: {text!r}; confidence: {confidences[text]:.6g}'
+                   for text, _ in ordered[:4])
+
+
 def select_candidate(candidates, threshold):
     """Accept the strongest valid value when it meets the minimum confidence."""
     threshold = candidate_threshold(threshold)
@@ -144,13 +154,17 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
                               if any(has_digit_evidence(raw, value) for raw in readings)}
                 guided = bool(candidates)
         if not candidates:
-            raise ExtractionError("No OCR candidate matches the field format")
+            raw_scores = [(value, score_text(model, processor, encoded, value, reader.device))
+                          for value in sorted(set(readings)) if value]
+            details = candidate_details(raw_scores)
+            raise ExtractionError("No OCR candidate matches the field format" + details)
         scored = [(text, score_text(model, processor, encoded, text, reader.device))
                   for text in sorted(candidates)]
     text, log_probability = select_candidate(scored, threshold)
     if guided and kind == "text_with_digits" and _ambiguous_trailing_decimal(text, pattern):
         raise ExtractionError(
             "Format-guided OCR may have missed a decimal separator; review the value"
+            + candidate_details(scored)
         )
     confidences = candidate_confidences(scored)
     return LayoutResult(text, {

@@ -203,6 +203,8 @@ def test_candidate_retry_uses_format_but_requires_complete_digit_evidence(
             message = 'decimal separator' if decimal_error else 'matches the field format'
             with pytest.raises(ExtractionError, match=message):
                 recognize_candidate(reader, image, **options)
-            assert len(scored) == (1 if decimal_error else 0)
+            assert len(scored) == 1
+            if not decimal_error:
+                assert scored == ['AC 12 x 2 x 0,4']
     assert len(calls) == 2
     assert calls[1]['prefix_allowed_tokens_fn'] is constraint

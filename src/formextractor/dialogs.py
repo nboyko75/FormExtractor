@@ -53,7 +53,8 @@ class SettingsForm:
         self.on_geometry = on_geometry
         self.threshold = tk.StringVar(master=self.window, value=str(threshold))
         self.language = tk.StringVar(master=self.window, value=LANGUAGES[tr.language])
-        notebook = ttk.Notebook(self.window)
+        ttk.Style(self.window).configure("Settings.TNotebook.Tab", padding=(12, 6))
+        notebook = ttk.Notebook(self.window, style="Settings.TNotebook")
         self.notebook = notebook
         notebook.pack(fill="both", expand=True, padx=16, pady=16)
         main = ttk.Frame(notebook, padding=20)

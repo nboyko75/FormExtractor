@@ -1,5 +1,6 @@
 """Scrollable recognition results with edits shared by every export format."""
 
+import re
 from pathlib import Path
 from tkinter import font, ttk
 from tkinter.scrolledtext import ScrolledText
@@ -209,23 +210,49 @@ class ErrorsPanel(ttk.Frame):
     def show(self, result, *, clear=False):
         if clear:
             self.messages.clear()
-        entries = []
+        entries = {}
+
+        def add(file, message):
+            messages = entries.setdefault(file, [])
+            prefix = f"{file}: "
+            if file and message.startswith(prefix):
+                message = message[len(prefix):]
+            for part in re.split(r'; (?=(?:Table\d+\.Area\d+|Area\s*\d+)(?:\.Row\d+)?:)',
+                                 message):
+                if part and part not in messages:
+                    messages.append(part)
 
         def collect(batch, label):
             if not isinstance(batch, BatchResult):
                 return
             for index, row in enumerate(batch.rows, 1):
                 if row.error:
-                    entries.append(f"{row.file} — {label} [{index}]\n{row.error}")
+                    add(row.file, row.error)
+                for column, value in zip(batch.areas, row.values, strict=True):
+                    if value is None or value == "":
+                        name = column.name or f"Area {column.number}"
+                        if label != self.tr("main") and index > 1:
+                            name += f".Row{index}"
+                        if not any(message.startswith(name + ':')
+                                   for message in entries.get(row.file, [])):
+                            add(row.file, f"{name}: Empty result")
             for name, table in batch.tables.items():
                 collect(table, name)
 
         collect(result, self.tr("main"))
+        for file, message in self.messages:
+            add(file, message)
+        blocks = []
+        for file, messages in entries.items():
+            detailed = [message if 'confidence:' in message.lower() else
+                        message + '\nNearest candidate: unavailable; confidence: unavailable'
+                        for message in messages]
+            blocks.append('\n'.join(([file] if file else []) + detailed))
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
-        self.text.insert("1.0", "\n\n".join([*entries, *self.messages]))
+        self.text.insert("1.0", "\n\n".join(blocks))
         self.text.configure(state="disabled")
 
     def add_error(self, result, file, message):
-        self.messages.append(f"{file}\n{message}" if file else message)
+        self.messages.append((file, message))
         self.show(result)
