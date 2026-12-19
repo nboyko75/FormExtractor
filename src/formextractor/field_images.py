@@ -26,6 +26,35 @@ def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
     return np.isin(labels, keep)
 
 
+def intersecting_bottom_border(rgb: np.ndarray) -> np.ndarray:
+    """Locate a complete lower rule before handwriting selection hides its span."""
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    height, width = gray.shape
+    mask = np.zeros_like(gray, dtype=bool)
+    if height < 12 or width < 24:
+        return mask
+    ink = cv2.adaptiveThreshold(gray, 1, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                               cv2.THRESH_BINARY_INV, 31, 10)
+    rows = np.flatnonzero(ink.mean(axis=1) >= .65)
+    rows = rows[rows >= height * .6]
+    if not len(rows):
+        return mask
+    groups = np.split(rows, np.flatnonzero(np.diff(rows) > 2) + 1)
+    group = groups[-1]
+    top, bottom = max(0, int(group[0]) - 1), min(height, int(group[-1]) + 2)
+    if bottom - top > max(8, height * .2):
+        return mask
+    pen = pen_stroke_mask(rgb)
+    crossing = pen is not None and np.any(pen[top:bottom])
+    if not crossing and top >= 2 and bottom + 2 <= height:
+        above = ink[top - 2:top].any(axis=0)
+        below = ink[bottom:bottom + 2].any(axis=0)
+        crossing = np.any((above & below)[width // 10:width * 9 // 10])
+    if crossing:
+        mask[top:bottom, :] = True
+    return mask
+
+
 def remove_area_borders(image: Image.Image) -> Image.Image:
     """Erase long cell rules on a copy, retaining the crop size and crossing strokes."""
     pixels = np.asarray(image.convert("RGB")).copy()

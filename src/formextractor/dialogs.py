@@ -54,11 +54,12 @@ class SettingsForm:
         self.threshold = tk.StringVar(master=self.window, value=str(threshold))
         self.language = tk.StringVar(master=self.window, value=LANGUAGES[tr.language])
         notebook = ttk.Notebook(self.window)
+        self.notebook = notebook
         notebook.pack(fill="both", expand=True, padx=16, pady=16)
         main = ttk.Frame(notebook, padding=20)
         notebook.add(main, text=tr("main"))
-        main.columnconfigure(0, weight=1)
-        ttk.Label(main, text=tr("language")).grid(row=0, column=0, sticky="w", pady=(0, 8))
+        main.columnconfigure(1, weight=1)
+        ttk.Label(main, text=tr("language")).grid(row=0, column=0, sticky="w", padx=(0, 12))
         self.language_box = ttk.Combobox(
             main,
             textvariable=self.language,
@@ -66,12 +67,17 @@ class SettingsForm:
             state="readonly",
             width=34,
         )
-        self.language_box.grid(row=1, column=0, sticky="ew")
+        self.language_box.grid(row=0, column=1, sticky="ew")
         bind_clipboard_shortcuts(self.language_box)
-        self.recognition_panel = ttk.LabelFrame(main, text=tr("recognition_settings"), padding=12)
-        self.recognition_panel.grid(row=2, column=0, sticky="ew", pady=(20, 0))
+        self.recognition_tab = ttk.Frame(notebook, padding=20)
+        notebook.add(self.recognition_tab, text=tr("recognition_settings"))
+        self.recognition_tab.columnconfigure(0, weight=1)
+        self.recognition_panel = ttk.LabelFrame(
+            self.recognition_tab, text=tr("recognition_settings"), padding=12,
+        )
+        self.recognition_panel.grid(row=0, column=0, sticky="ew")
         self.recognition_panel.columnconfigure(1, weight=1)
-        ttk.Label(self.recognition_panel, text="P(candidate | crop)").grid(row=0, column=0)
+        ttk.Label(self.recognition_panel, text=tr("candidate_threshold_label")).grid(row=0, column=0)
         self.threshold_box = ttk.Spinbox(
             self.recognition_panel, from_=0.01, to=0.9, increment=0.01,
             textvariable=self.threshold, width=10,
@@ -109,6 +115,7 @@ class SettingsForm:
         try:
             candidate_threshold(self.threshold.get())
         except ValueError:
+            self.notebook.select(self.recognition_tab)
             messagebox.showerror(self.tr("settings_error"), self.tr("candidate_threshold_error"),
                                  parent=self.window)
             self.threshold_box.focus_set()

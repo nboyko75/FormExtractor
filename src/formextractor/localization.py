@@ -61,12 +61,13 @@ TRANSLATIONS = {
         "area_number": "Area {number}",
         "batch_error": "Error",
         "recognition_settings": "Recognition",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errors",
@@ -196,12 +197,13 @@ TRANSLATIONS = {
         "area_number": "Bereich {number}",
         "batch_error": "Fehler",
         "recognition_settings": "Erkennung",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Fehler",
@@ -342,12 +344,13 @@ TRANSLATIONS = {
         "area_number": "Zone {number}",
         "batch_error": "Erreur",
         "recognition_settings": "Reconnaissance",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Erreurs",
@@ -488,12 +491,13 @@ TRANSLATIONS = {
         "area_number": "Área {number}",
         "batch_error": "Error",
         "recognition_settings": "Reconocimiento",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errores",
@@ -627,12 +631,13 @@ TRANSLATIONS = {
         "area_number": "Área {number}",
         "batch_error": "Erro",
         "recognition_settings": "Reconhecimento",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Erros",
@@ -766,12 +771,13 @@ TRANSLATIONS = {
         "area_number": "Area {number}",
         "batch_error": "Errore",
         "recognition_settings": "Riconoscimento",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Errori",
@@ -907,12 +913,13 @@ TRANSLATIONS = {
         "area_number": "Область {number}",
         "batch_error": "Помилка",
         "recognition_settings": "Розпізнавання",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Помилки",
@@ -1047,12 +1054,13 @@ TRANSLATIONS = {
         "area_number": "Область {number}",
         "batch_error": "Ошибка",
         "recognition_settings": "Распознавание",
-        "candidate_threshold_error": "P(candidate | crop): 0.01?0.9",
+        "candidate_threshold_label": "Minimum confidence",
+        "candidate_threshold_error": "Minimum confidence: 0.01-0.9",
         "candidate_threshold_hint": (
-            "Sequence probability for handwritten OCR (0.01?0.9; default 0.5). "
-            "Among four OCR beams and format-compatible variants, select the minimum P "
-            "strictly below this threshold. If none qualify, report an error. "
-            "Includes BOS/EOS; not length-normalized or calibrated accuracy. "
+            "Minimum relative confidence for handwritten OCR (0.01-0.9; default 0.5). "
+            "Select the most likely format-valid value at or above this threshold. "
+            "Confidence compares distinct candidates; comma/dot spellings count once. "
+            "A single candidate has confidence 1; this is not calibrated accuracy. "
             "Printed fields keep their existing recognition path."
         ),
         "errors": "Ошибки",

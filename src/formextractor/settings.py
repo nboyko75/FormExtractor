@@ -18,12 +18,12 @@ LANGUAGES = {
 
 
 def candidate_threshold(value=0.5):
-    """Validate the sequence probability threshold shared by UI and workers."""
+    """Validate the minimum relative confidence shared by UI and workers."""
     if isinstance(value, bool):
-        raise ValueError("P(candidate | crop) must be between 0.01 and 0.9")
+        raise ValueError("Minimum confidence must be between 0.01 and 0.9")
     value = float(value)
     if not 0.01 <= value <= 0.9:
-        raise ValueError("P(candidate | crop) must be between 0.01 and 0.9")
+        raise ValueError("Minimum confidence must be between 0.01 and 0.9")
     return value
 
 

@@ -483,7 +483,8 @@ def recognize_batch(
                                 raise ExtractionError(f"Missing template page: {area.page}")
                             with (
                                 matcher.crop(
-                                    template, source_type=area.source_type
+                                    template, source_type=area.source_type,
+                                    remove_bottom_border=area.number in _table_cell_numbers,
                                 ) as matched_crop,
                                 remove_area_borders(matched_crop) as crop,
                             ):

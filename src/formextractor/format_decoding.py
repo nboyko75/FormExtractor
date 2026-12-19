@@ -7,7 +7,7 @@ from .errors import ExtractionError
 from .field_formats import regex_parser
 
 
-def has_digit_evidence(raw, candidate):
+def has_digit_evidence(raw, candidate, *, partial=False):
     """Reject generated digits with no corresponding glyph in the OCR reading.
 
     This is a guard against an overly broad format admitting a hallucinated
@@ -25,7 +25,7 @@ def has_digit_evidence(raw, candidate):
     # A recognized seven may be a multiplication sign; preserve other actual
     # digits, and require a source glyph for every digit in the proposed value.
     explicit = "".join(char for char in raw if char.isdecimal() and char != "7")
-    return subsequence(digits, observed) and subsequence(explicit, digits)
+    return subsequence(digits, observed) and (partial or subsequence(explicit, digits))
 
 
 def _byte_pattern(pattern):
@@ -93,19 +93,31 @@ def _byte_pattern(pattern):
 class FormatTokenConstraint:
     """Allow only tokenizer continuations that can still satisfy the format."""
 
-    def __init__(self, matcher, tokens, eos_token_id):
+    def __init__(self, matcher, tokens, eos_token_id, digit_readings=None):
         self.matcher = matcher
         self.tokens = tokens
         self.eos_token_id = eos_token_id
+        self.digit_readings = digit_readings
         # Bound memory and keep the cache scoped to this recognition request.
         self.allowed = lru_cache(maxsize=2048)(self._allowed)
 
     def _allowed(self, prefix):
+        def supported(data, *, partial):
+            return self.digit_readings is None or any(
+                has_digit_evidence(raw, data.decode("utf-8", errors="ignore"), partial=partial)
+                for raw in self.digit_readings
+            )
+
         result = [index for index, data in self.tokens.items()
-                  if self.matcher.fullmatch(prefix + data, partial=True)]
-        if self.matcher.fullmatch(prefix):
+                  if self.matcher.fullmatch(prefix + data, partial=True)
+                  and supported(prefix + data, partial=True)]
+        if self.matcher.fullmatch(prefix) and supported(prefix, partial=False):
             result.append(self.eos_token_id)
         if not result:
+            if self.digit_readings is not None:
+                # End a dead beam without aborting other viable hypotheses.
+                # The caller still requires a complete format and digit evidence.
+                return [self.eos_token_id]
             raise ExtractionError("No OCR continuation matches the field format")
         return result
 
@@ -121,7 +133,7 @@ class FormatTokenConstraint:
         return self.allowed(prefix)
 
 
-def format_token_constraint(pattern, tokenizer):
+def format_token_constraint(pattern, tokenizer, *, digit_readings=None):
     """Return a constraint, or None for unsupported formats/tokenizers."""
     compiled = _byte_pattern(pattern)
     if compiled is None or type(tokenizer).__name__ not in (
@@ -143,4 +155,5 @@ def format_token_constraint(pattern, tokenizer):
         data = token.encode("utf-8") if index in added else bytes(decoder[c] for c in token)
         if data and all(byte in alphabet for byte in data):
             tokens[index] = data
-    return FormatTokenConstraint(regex.compile(byte_pattern), tokens, tokenizer.eos_token_id)
+    return FormatTokenConstraint(regex.compile(byte_pattern), tokens, tokenizer.eos_token_id,
+                                 digit_readings=digit_readings)

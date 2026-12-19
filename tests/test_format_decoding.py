@@ -73,6 +73,22 @@ def test_token_constraints_handle_partial_utf8_and_only_finish_complete_values()
         allowed(5)
 
 
+def test_digit_evidence_prunes_unsupported_beams_before_generation():
+    compiled, _ = _byte_pattern(r'AB \d+x\d+')
+    tokens = {1: b'AB ', 2: b'1', 3: b'0', 4: b'2', 5: b'9', 6: b'x'}
+    constraint = FormatTokenConstraint(regex.compile(compiled), tokens, 99,
+                                       digit_readings=['AC 10 x 2'])
+
+    def allowed(*ids):
+        return constraint(0, SimpleNamespace(tolist=lambda: [99, *ids]))
+
+    assert 5 not in allowed(1)
+    assert 4 in allowed(1, 2, 3, 6)
+    assert allowed(1, 2, 3, 6, 4) == [99]
+    # A dead branch terminates, but cannot pass the caller's final evidence check.
+    assert allowed(1, 4, 6) == [99]
+
+
 @pytest.mark.parametrize("reading", ["ТПП 30х2х0,32", "ТПП 30х2х"])
 def test_trocr_uses_constraint_and_rejects_truncated_generation(monkeypatch, reading):
     import sys
@@ -89,9 +105,11 @@ def test_trocr_uses_constraint_and_rejects_truncated_generation(monkeypatch, rea
             return SimpleNamespace(pixel_values="pixels")
 
         def batch_decode(self, tokens, **kwargs):
-            return [reading]
+            return ["IIIl 30 х 2х0,32" if tokens == [0] else reading]
 
     def generate(pixels, **kwargs):
+        if "prefix_allowed_tokens_fn" not in kwargs:
+            return [0]
         assert kwargs["prefix_allowed_tokens_fn"] is constraint
         assert kwargs["num_beams"] == 4
         return [1]

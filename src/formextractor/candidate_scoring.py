@@ -1,12 +1,14 @@
-"""Select the least likely eligible OCR hypothesis, as configured by the user."""
+"""Select the most likely format-valid OCR value and report relative confidence."""
 
 import math
+import re
 
 import numpy as np
 from PIL import Image, ImageOps
 
 from .errors import ExtractionError
 from .field_formats import fit_field_format
+from .format_decoding import format_token_constraint, has_digit_evidence
 from .output import clean_recognized_text
 from .paddle import LayoutResult
 from .recognition_types import AREA_FORMATS
@@ -14,14 +16,36 @@ from .settings import candidate_threshold
 from .trocr import remove_clipped_line_fragments
 
 
+def candidate_confidences(candidates):
+    """Normalize distinct values, without counting comma/dot spellings twice.
+
+    Sequence likelihoods depend heavily on length and formatting. The UI cutoff
+    applies to relative support within this finite candidate set, not the chance
+    of generating every token verbatim. A lone value has confidence 1; this is
+    not a calibrated probability of correctness.
+    """
+    values = {}
+    for text, score in candidates:
+        if math.isfinite(score):
+            key = re.sub(r"(?<=\d),(?=\d)", ".", text)
+            values[key] = max(score, values.get(key, -math.inf))
+    if not values:
+        return {}
+    peak = max(values.values())
+    total = math.fsum(math.exp(score - peak) for score in values.values())
+    return {text: math.exp(values[re.sub(r"(?<=\d),(?=\d)", ".", text)] - peak) / total
+            for text, score in candidates if math.isfinite(score)}
+
+
 def select_candidate(candidates, threshold):
-    """Compare log probabilities to avoid underflow; equality is not eligible."""
-    cutoff = math.log(candidate_threshold(threshold))
-    eligible = [item for item in candidates
-                if math.isfinite(item[1]) and item[1] < cutoff]
+    """Accept the strongest valid value when it meets the minimum confidence."""
+    threshold = candidate_threshold(threshold)
+    confidences = candidate_confidences(candidates)
+    eligible = [item for item in candidates if confidences.get(item[0], 0) >= threshold
+                and math.isfinite(item[1])]
     if not eligible:
-        raise ExtractionError("No OCR candidate has P(candidate | crop) below the threshold")
-    return min(eligible, key=lambda item: (item[1], item[0]))
+        raise ExtractionError("No OCR candidate meets the minimum confidence threshold")
+    return min(eligible, key=lambda item: (-item[1], item[0]))
 
 
 def score_text(model, processor, encoded, text, device):
@@ -36,11 +60,42 @@ def score_text(model, processor, encoded, text, device):
     return float(log_probs.sum())
 
 
+def _complete_readings(processor, tokens):
+    readings = processor.batch_decode(tokens, skip_special_tokens=True)
+    return [raw.strip() for raw, sequence in zip(readings, tokens, strict=True)
+            if processor.tokenizer.eos_token_id in sequence.tolist()[1:]]
+
+
+def _format_candidates(readings, pattern, kind):
+    candidates = set()
+    for raw in readings:
+        for variant in (raw, raw.replace(",", "."), raw.replace(".", ",")):
+            try:
+                fitted = fit_field_format(variant, pattern)
+                if fitted:
+                    clean_recognized_text(fitted, kind=kind)
+                    candidates.add(fitted)
+            except ExtractionError:
+                continue
+    return candidates
+
+
+def _ambiguous_trailing_decimal(text, pattern):
+    """A format-only repair cannot decide whether a leading zero lost a mark."""
+    match = re.search(r"(?<![0-9.,])0[0-9]+$", text)
+    if match is None or pattern == "*":
+        return False
+    split = match.start() + 1
+    return any(re.fullmatch(pattern, text[:split] + separator + text[split:])
+               for separator in (",", "."))
+
+
 def recognize_candidate(reader, image, *, kind, pattern, threshold):
     """Score four beams and their format repairs / decimal-separator variants.
 
-    The search is finite: this is the minimum among these candidates, not among
-    every possible string. Generation beam scores are never used as probabilities.
+    The search is finite. Format-guided decoding retries fields whose ordinary
+    beams cannot be repaired. All hypotheses retain their unmasked likelihoods;
+    generation beam scores are never used as probabilities.
     """
     import torch
 
@@ -61,31 +116,41 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
         encoded = model.encoder(pixel_values=pixels, return_dict=True)
         tokens = model.generate(pixel_values=pixels, max_new_tokens=128, num_beams=4,
                                 num_return_sequences=4, use_cache=True)
-        readings = processor.batch_decode(tokens, skip_special_tokens=True)
-        candidates = set()
-        for raw, sequence in zip(readings, tokens, strict=True):
-            # A truncated beam must not become an apparently complete value.
-            ids = sequence.tolist()[1:]
-            if processor.tokenizer.eos_token_id not in ids:
-                continue
-            raw = raw.strip()
-            for variant in (raw, raw.replace(",", "."), raw.replace(".", ",")):
-                try:
-                    fitted = fit_field_format(variant, pattern)
-                    if fitted:
-                        clean_recognized_text(fitted, kind=kind)
-                        candidates.add(fitted)
-                except ExtractionError:
-                    continue
+        readings = _complete_readings(processor, tokens)
+        candidates = _format_candidates(readings, pattern, kind)
+        guided = False
+        if not candidates and readings:
+            constraint = format_token_constraint(pattern, processor.tokenizer,
+                                                 digit_readings=readings)
+            if constraint is not None:
+                tokens = model.generate(
+                    pixel_values=pixels, max_new_tokens=128, num_beams=4,
+                    num_return_sequences=4, use_cache=True,
+                    prefix_allowed_tokens_fn=constraint,
+                )
+                # The format guides decoding, but cannot supply missing digits.
+                proposals = _format_candidates(_complete_readings(processor, tokens), pattern, kind)
+                candidates = {value for value in proposals
+                              if any(has_digit_evidence(raw, value) for raw in readings)}
+                guided = bool(candidates)
         if not candidates:
             raise ExtractionError("No OCR candidate matches the field format")
         scored = [(text, score_text(model, processor, encoded, text, reader.device))
                   for text in sorted(candidates)]
     text, log_probability = select_candidate(scored, threshold)
+    if guided and kind == "text_with_digits" and _ambiguous_trailing_decimal(text, pattern):
+        raise ExtractionError(
+            "Format-guided OCR may have missed a decimal separator; review the value"
+        )
+    confidences = candidate_confidences(scored)
     return LayoutResult(text, {
         "engine": "TrOCR", "candidate_threshold": threshold,
+        "format_guided": guided, "original_readings": readings,
+        "candidate_confidence": confidences[text],
         "candidate_probability": math.exp(log_probability),
         "candidate_log_probability": log_probability,
         "candidate_scores": [{"text": value, "log_probability": score,
-                              "probability": math.exp(score)} for value, score in scored],
+                              "probability": math.exp(score),
+                              "confidence": confidences[value]}
+                             for value, score in scored],
     })
