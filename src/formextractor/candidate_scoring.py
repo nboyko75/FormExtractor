@@ -1,4 +1,4 @@
-"""Select the most likely format-valid OCR value and report relative confidence."""
+"""Select the lowest comparison-confidence value below the configured threshold."""
 
 import math
 import re
@@ -48,24 +48,24 @@ def candidate_details(candidates):
 
 
 def select_candidate(candidates, threshold):
-    """Accept the strongest valid value when it meets the minimum confidence."""
+    """Accept the lowest comparison confidence strictly below the threshold."""
     threshold = candidate_threshold(threshold)
     confidences = candidate_confidences(candidates)
-    eligible = [item for item in candidates if confidences.get(item[0], 0) >= threshold
+    eligible = [item for item in candidates if confidences.get(item[0], math.inf) < threshold
                 and math.isfinite(item[1])]
     if not eligible:
-        message = "No OCR candidate meets the minimum confidence threshold"
+        message = "No OCR candidate has comparison_confidence below the threshold"
         finite = [item for item in candidates if math.isfinite(item[1])]
         if finite:
-            nearest, _ = min(finite, key=lambda item: (-item[1], item[0]))
+            nearest, _ = min(finite, key=lambda item: (confidences[item[0]], -item[1], item[0]))
             message += (f"\nNearest result: {nearest!r}"
                         f"\nCandidate confidence: {confidences[nearest]:.6g}"
-                        f"\nRequired minimum confidence: {threshold:.6g}")
+                        f"\nComparison confidence threshold: {threshold:.6g}")
         else:
             message += ("\nNearest result: unavailable (no finite candidate scores)"
-                        f"\nRequired minimum confidence: {threshold:.6g}")
+                        f"\nComparison confidence threshold: {threshold:.6g}")
         raise ExtractionError(message)
-    return min(eligible, key=lambda item: (-item[1], item[0]))
+    return min(eligible, key=lambda item: (confidences[item[0]], -item[1], item[0]))
 
 
 def score_text(model, processor, encoded, text, device):
@@ -171,10 +171,12 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
         "engine": "TrOCR", "candidate_threshold": threshold,
         "format_guided": guided, "original_readings": readings,
         "candidate_confidence": confidences[text],
+        "comparison_confidence": confidences[text],
         "candidate_probability": math.exp(log_probability),
         "candidate_log_probability": log_probability,
         "candidate_scores": [{"text": value, "log_probability": score,
                               "probability": math.exp(score),
-                              "confidence": confidences[value]}
+                              "confidence": confidences[value],
+                              "comparison_confidence": confidences[value]}
                              for value, score in scored],
     })

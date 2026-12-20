@@ -228,12 +228,12 @@ Alternatively, use `python -m formextractor.mainform` or the installed `formextr
 The menu provides **File → Import, Recognize, Save, Settings, Exit** and **Help → App manual (F1), About**.
 
 The Settings window can be resized and remembers its size and position, including
-when closed with Cancel. Its **Recognition** panel contains **Minimum confidence**
+when closed with Cancel. Its **Recognition** panel contains **Comparison confidence threshold**
 (0.01–0.9, default 0.5). For handwritten fields (including numbers and dates),
 the desktop scores four TrOCR beam candidates and their format-compatible repairs.
 When no candidate fits, it retries with format-guided decoding, retaining only
-digits supported by the original readings. It selects the **most likely valid value**
-when its relative confidence is **at least the threshold**; otherwise the field reports
+digits supported by the original readings. It selects the **valid value with the lowest comparison confidence**
+when its relative confidence is **strictly below the threshold**; otherwise the field reports
 an error. Confidence normalizes full-vocabulary sequence likelihoods over distinct
 candidate values, counting comma/dot spellings once. This avoids rejecting clear
 digits for having high probabilities or long fields for having small sequence

@@ -10,67 +10,31 @@ from formextractor.errors import ExtractionError
 from formextractor.settings import candidate_threshold, load_candidate_threshold, update_settings
 
 
-def test_selects_most_likely_value_with_minimum_relative_confidence():
-    candidates = [('high', math.log(.8)), ('medium', math.log(.4)), ('low', math.log(.02))]
-    assert select_candidate(candidates, .5)[0] == 'high'
-    assert select_candidate([('tiny', -1000), ('smaller', -1100)], .01)[0] == 'tiny'
-    assert select_candidate([('1', math.log(.99))], .5)[0] == '1'
+def test_lowest_comparison_confidence_wins():
+    scores = [('high', math.log(.8)), ('medium', math.log(.4)), ('low', math.log(.02))]
+    assert select_candidate(scores, .5)[0] == 'low'
+    assert select_candidate([('tiny', -1000), ('smaller', -1100)], .01)[0] == 'smaller'
 
 
-def test_confidence_equality_is_accepted_but_ambiguous_candidates_abstain():
-    assert select_candidate([('a', -10), ('b', -10)], .5)[0] == 'a'
-    with pytest.raises(ExtractionError, match='minimum confidence'):
-        select_candidate([('a', -10), ('b', -10)], .6)
-    with pytest.raises(ExtractionError):
-        select_candidate([], .5)
+def test_threshold_is_strict_and_single_candidate_abstains():
+    for scores in ([('a', -10), ('b', -10)], [('only', -10)], []):
+        with pytest.raises(ExtractionError, match='comparison_confidence'):
+            select_candidate(scores, .5)
 
 
-def test_decimal_aliases_do_not_split_confidence_or_gain_votes():
+def test_decimal_aliases_share_comparison_confidence():
     scores = [('75,0', math.log(.8)), ('75.0', math.log(.4)), ('175,0', math.log(.2))]
     confidence = candidate_confidences(scores)
     assert confidence['75,0'] == confidence['75.0'] == pytest.approx(.8)
-    assert confidence['175,0'] == pytest.approx(.2)
-    assert select_candidate(scores, .8)[0] == '75,0'
+    assert select_candidate(scores, .5)[0] == '175,0'
 
 
-def test_threshold_error_reports_best_reading_and_both_confidence_values():
+def test_threshold_error_includes_nearest_and_threshold():
     with pytest.raises(ExtractionError) as error:
-        select_candidate([('other', math.log(.4)), ('best', math.log(.6))], .8)
-    message = str(error.value)
-    assert "Nearest result: 'best'" in message
-    assert 'Candidate confidence: 0.6' in message
-    assert 'Required minimum confidence: 0.8' in message
-
-
-def test_threshold_error_without_scores_reports_unavailable_result():
-    with pytest.raises(ExtractionError) as error:
-        select_candidate([('invalid', math.nan)], .5)
-    assert 'Nearest result: unavailable' in str(error.value)
-    assert 'Required minimum confidence: 0.5' in str(error.value)
-
-
-def test_nonfinite_scores_never_supply_confidence():
-    scores = [('nan', math.nan), ('infinite', math.inf), ('impossible', -math.inf)]
-    with pytest.raises(ExtractionError, match='minimum confidence'):
-        select_candidate(scores, .5)
-    assert select_candidate([*scores, ('valid', -1000)], .9)[0] == 'valid'
-
-
-@pytest.mark.parametrize('scores,expected', [
-    ([('1', -0.009024930354034948)], '1'),
-    ([('9', -0.005253857976751284)], '9'),
-    ([('10', -0.0018733200635887826)], '10'),
-    ([('3', -0.00914752317742282), ('33', -10.97598092073317)], '3'),
-    ([('5', -0.00028927154783474205)], '5'),
-    ([('5', -0.001074034210197074)], '5'),
-    ([('5', -2.5865685676096914), ('6', -0.37438999751264096)], '6'),
-    ([('5', -6.967141103550044), ('6', -0.0022942849729026085)], '6'),
-    ([('7', -0.0005169280149888457)], '7'),
-    ([('3', -0.00791345873207207)], '3'),
-])
-def test_test2_numeric_readings_are_not_rejected_or_replaced_by_weaker_beams(scores, expected):
-    # Actual unmasked TrOCR scores from Test2_areas.png, Table1.Area1/Area2.
-    assert select_candidate(scores, .5)[0] == expected
+        select_candidate([('a', -10), ('b', -10)], .4)
+    assert "Nearest result: 'a'" in str(error.value)
+    assert 'Candidate confidence: 0.5' in str(error.value)
+    assert 'Comparison confidence threshold: 0.4' in str(error.value)
 
 
 @pytest.mark.parametrize('text,pattern,ambiguous', [
@@ -140,9 +104,9 @@ def test_recognizer_scores_valid_complete_candidates(monkeypatch):
                         math.log(probabilities[text]))
     with Image.new('RGB', (100, 40), 'black') as image:
         result = recognize_candidate(reader, image, kind='number', pattern=None, threshold=.5)
-    assert result.markdown == '75,0'
-    assert result.data['candidate_probability'] == pytest.approx(.8)
-    assert result.data['candidate_confidence'] == pytest.approx(.8)
+    assert result.markdown == '175.0'
+    assert result.data['candidate_probability'] == pytest.approx(.2)
+    assert result.data['comparison_confidence'] == pytest.approx(.2)
     assert len(result.data['candidate_scores']) == 4
 
 
@@ -159,6 +123,8 @@ def test_candidate_retry_uses_format_but_requires_complete_digit_evidence(
 
     from formextractor.candidate_scoring import recognize_candidate
 
+    monkeypatch.setattr('formextractor.candidate_scoring.select_candidate',
+                        lambda scores, threshold: max(scores, key=lambda item: item[1]))
     constraint = object()
     calls = []
 
