@@ -89,6 +89,15 @@ class FieldRecognizer(PaddleLayout):
                     self.handwriting, image, kind=kind, pattern=field_format,
                     threshold=self.candidate_threshold,
                 )
+                if kind == 'number':
+                    from .leading_one import recover_leading_one
+                    from .recognition_types import AREA_FORMATS
+
+                    result = recover_leading_one(
+                        self.handwriting, image, result,
+                        pattern=field_format or AREA_FORMATS[kind],
+                        threshold=self.candidate_threshold,
+                    )
             elif kind not in ("text", "text_with_digits"):
                 result = super().analyze_area(
                     image, kind=kind, source_type="printed", original_image=original_image,

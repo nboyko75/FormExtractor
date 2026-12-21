@@ -41,7 +41,25 @@ def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
                 break
     if nearby:
         keep = np.concatenate((keep, nearby))
-    return np.isin(labels, keep)
+    selected = np.isin(labels, keep)
+    if bodies:
+        # Scanning can desaturate part of a pen stroke completely. Recover
+        # pale adjoining ink locally, without following a neutral table rule
+        # across the page or admitting distant printed text.
+        gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+        dark = (gray < 230).astype(np.uint8)
+        rules = np.zeros_like(dark)
+        for kernel in (np.ones((1, max(24, round(rgb.shape[1] * .65))), np.uint8),
+                       np.ones((max(24, round(rgb.shape[0] * .65)), 1), np.uint8)):
+            rules |= cv2.morphologyEx(dark, cv2.MORPH_OPEN, kernel)
+        rules = cv2.dilate(rules, np.ones((3, 3), np.uint8))
+        radius = min(12, max(3, float(np.median([body[3] for body in bodies])) * .3))
+        distance = cv2.distanceTransform((~selected).astype(np.uint8), cv2.DIST_L2, 3)
+        pale = (gray >= 120) & (gray < 245) & (rules == 0) & (distance <= radius)
+        count, joined = cv2.connectedComponents((selected | pale).astype(np.uint8), 8)
+        attached = np.unique(joined[selected])
+        selected = np.isin(joined, attached[attached != 0])
+    return selected
 
 
 def intersecting_bottom_border(rgb: np.ndarray) -> np.ndarray:

@@ -246,6 +246,11 @@ that the OCR model did not propose. Decimal punctuation variants are generated
 only between digits, so initials retain their punctuation. When the image clearly
 locates a missing decimal mark, it is restored before candidates are compared;
 digits are retained. Printed fields retain their existing OCR path.
+For a weak positive numeric reading, a short leading stroke can be checked
+separately. Two nearby splits must both recognize it as `1` and separately
+reproduce the original remaining number before the leading digit is recovered.
+The result records the split evidence and original reading. This bounded retry
+can take longer on difficult fields; it changes decoding, not the model weights.
 The setting applies to the next recognition request without restarting the app.
 The menu actions perform the same actions as the corresponding buttons; Recognize
 and Save become available when areas and results are ready. About shows the application

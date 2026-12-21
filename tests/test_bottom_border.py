@@ -48,3 +48,17 @@ def test_small_coloured_minus_beside_digit_is_preserved_but_remote_speck_is_not(
     with Image.new('RGB', (80, 40), 'white') as image:
         ImageDraw.Draw(image).rectangle((10, 10, 19, 10), fill=(120, 80, 180))
         assert pen_stroke_mask(np.asarray(image)) is None
+
+
+def test_desaturated_stroke_connected_to_pen_survives_without_neutral_grid():
+    with Image.new('RGB', (160, 80), 'white') as image:
+        draw = ImageDraw.Draw(image)
+        draw.line((0, 60, 159, 60), fill=(160, 160, 160), width=3)
+        draw.line((70, 20, 70, 59), fill=(120, 80, 180), width=5)
+        draw.line((62, 45, 70, 38), fill=(210, 210, 210), width=3)
+        draw.rectangle((10, 20, 20, 40), fill=(210, 210, 210))
+        pixels = np.asarray(image)
+        mask = pen_stroke_mask(pixels)
+        assert mask[44, 63]
+        assert not mask[60, :50].any()
+        assert not mask[20:41, 10:21].any()
