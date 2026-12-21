@@ -163,6 +163,7 @@ def test_recognizer_scores_valid_complete_candidates(monkeypatch):
 
 @pytest.mark.parametrize('guided,eos,expected', [
     ('AB 12x2x0,4', True, 'AB 12x2x0,4'),
+    (['AB 12x2x04', 'AB 12x2x0,4'], True, 'AB 12x2x0,4'),
     ('AB 19x2x0,4', True, None),
     ('AB 12x2x0,4', False, None),
     ('AB 12x2x04', True, None),
@@ -186,6 +187,8 @@ def test_candidate_retry_uses_format_but_requires_complete_digit_evidence(
             return SimpleNamespace(pixel_values=SimpleNamespace(to=lambda device: 'pixels'))
 
         def batch_decode(self, tokens, **kwargs):
+            if len(calls) == 2 and isinstance(guided, list):
+                return guided * 2
             return [guided if len(calls) == 2 else 'AC 12 x 2 x 0,4'] * 4
 
     def generate(**kwargs):
@@ -214,7 +217,7 @@ def test_candidate_retry_uses_format_but_requires_complete_digit_evidence(
             result = recognize_candidate(reader, image, **options)
             assert result.markdown == expected
             assert result.data['format_guided']
-            assert len(scored) == 2
+            assert len(scored) == (3 if isinstance(guided, list) else 2)
         else:
             decimal_error = guided.endswith('x04')
             message = 'decimal separator' if decimal_error else 'matches the field format'

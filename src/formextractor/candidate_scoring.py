@@ -178,13 +178,16 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
             candidates = _format_candidates(restored, pattern, kind)
         scored = [(text, score_text(model, processor, encoded, text, reader.device))
                   for text in sorted(candidates)]
-    text, log_probability = select_candidate(scored, threshold)
-    if guided and kind == "text_with_digits" and _ambiguous_trailing_decimal(text, pattern):
+    eligible = [(value, score) for value, score in scored
+                if not (guided and kind == "text_with_digits"
+                        and _ambiguous_trailing_decimal(value, pattern))]
+    if not eligible:
         raise ExtractionError(
             "Format-guided OCR may have missed a decimal separator; review the value"
             + candidate_details(scored)
         )
-    confidences = candidate_confidences(scored)
+    text, log_probability = select_candidate(eligible, threshold)
+    confidences = candidate_confidences(eligible)
     return LayoutResult(text, {
         "engine": "TrOCR", "candidate_threshold": threshold,
         "format_guided": guided, "original_readings": readings,
@@ -196,5 +199,7 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
                               "probability": math.exp(score),
                               "confidence": confidences[value],
                               "comparison_confidence": confidences[value]}
-                             for value, score in scored],
+                             for value, score in eligible],
+        "rejected_decimal_candidates": [value for value, _ in scored
+                                        if value not in confidences],
     })
