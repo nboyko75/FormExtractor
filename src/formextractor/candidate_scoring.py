@@ -1,4 +1,4 @@
-"""Select the lowest comparison-confidence value below the configured threshold."""
+"""Select the best supported format-valid value above a minimum confidence."""
 
 import math
 import re
@@ -13,6 +13,7 @@ from .output import clean_recognized_text
 from .paddle import LayoutResult
 from .recognition_types import AREA_FORMATS
 from .settings import candidate_threshold
+from .text_decimal import restore_trailing_decimal
 from .trocr import remove_clipped_line_fragments
 
 
@@ -48,16 +49,23 @@ def candidate_details(candidates):
 
 
 def select_candidate(candidates, threshold):
-    """Accept the lowest comparison confidence strictly below the threshold."""
+    """Accept the strongest distinct value at or above the minimum confidence.
+
+    A comma/dot alias is not a competing reading. Equal support for different
+    values remains ambiguous, even when a permissive threshold is configured.
+    """
     threshold = candidate_threshold(threshold)
     confidences = candidate_confidences(candidates)
-    eligible = [item for item in candidates if confidences.get(item[0], math.inf) < threshold
-                and math.isfinite(item[1])]
-    if not eligible:
-        message = "No OCR candidate has comparison_confidence below the threshold"
-        finite = [item for item in candidates if math.isfinite(item[1])]
+    finite = [item for item in candidates if math.isfinite(item[1])]
+    best = max(finite, key=lambda item: item[1], default=None)
+    tied = {re.sub(r"(?<=\d),(?=\d)", ".", value) for value, score in finite
+            if best is not None and math.isclose(score, best[1], abs_tol=1e-9, rel_tol=0)}
+    if best is None or confidences[best[0]] < threshold or len(tied) > 1:
+        message = ("Ambiguous OCR candidates have equal comparison_confidence"
+                   if len(tied) > 1 else
+                   "No OCR candidate has comparison_confidence at or above the threshold")
         if finite:
-            nearest, _ = min(finite, key=lambda item: (confidences[item[0]], -item[1], item[0]))
+            nearest, _ = best
             message += (f"\nNearest result: {nearest!r}"
                         f"\nCandidate confidence: {confidences[nearest]:.6g}"
                         f"\nComparison confidence threshold: {threshold:.6g}")
@@ -65,7 +73,7 @@ def select_candidate(candidates, threshold):
             message += ("\nNearest result: unavailable (no finite candidate scores)"
                         f"\nComparison confidence threshold: {threshold:.6g}")
         raise ExtractionError(message)
-    return min(eligible, key=lambda item: (confidences[item[0]], -item[1], item[0]))
+    return best
 
 
 def score_text(model, processor, encoded, text, device):
@@ -89,7 +97,10 @@ def _complete_readings(processor, tokens):
 def _format_candidates(readings, pattern, kind):
     candidates = set()
     for raw in readings:
-        for variant in (raw, raw.replace(",", "."), raw.replace(".", ",")):
+        # Only decimal punctuation is interchangeable. Initials and sentence
+        # punctuation must not become invented comma/dot candidates.
+        for variant in (raw, re.sub(r"(?<=\d),(?=\s*\d)", ".", raw),
+                        re.sub(r"(?<=\d)\.(?=\s*\d)", ",", raw)):
             try:
                 fitted = fit_field_format(variant, pattern)
                 if fitted:
@@ -123,7 +134,7 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
     pattern = pattern or AREA_FORMATS[kind]
     reader._load()
     processor, model = reader._processor, reader._model
-    with Image.fromarray(remove_clipped_line_fragments(image)) as cleaned:
+    with Image.fromarray(remove_clipped_line_fragments(image, numeric=kind == "number")) as cleaned:
         yy, xx = np.where(np.asarray(cleaned.convert("L")) < 220)
         if not len(xx):
             raise ExtractionError("No text was recognized in the area")
@@ -158,6 +169,13 @@ def recognize_candidate(reader, image, *, kind, pattern, threshold):
                           for value in sorted(set(readings)) if value]
             details = candidate_details(raw_scores)
             raise ExtractionError("No OCR candidate matches the field format" + details)
+        if kind in ("number", "text_with_digits"):
+            with Image.fromarray(
+                remove_clipped_line_fragments(image, numeric=kind == "number"),
+            ) as decimal_image:
+                restored = {restore_trailing_decimal(value, pattern, decimal_image)
+                            for value in candidates}
+            candidates = _format_candidates(restored, pattern, kind)
         scored = [(text, score_text(model, processor, encoded, text, reader.device))
                   for text in sorted(candidates)]
     text, log_probability = select_candidate(scored, threshold)

@@ -10,23 +10,32 @@ from formextractor.errors import ExtractionError
 from formextractor.settings import candidate_threshold, load_candidate_threshold, update_settings
 
 
-def test_lowest_comparison_confidence_wins():
+def test_highest_comparison_confidence_wins():
     scores = [('high', math.log(.8)), ('medium', math.log(.4)), ('low', math.log(.02))]
-    assert select_candidate(scores, .5)[0] == 'low'
-    assert select_candidate([('tiny', -1000), ('smaller', -1100)], .01)[0] == 'smaller'
+    assert select_candidate(scores, .5)[0] == 'high'
+    assert select_candidate([('tiny', -1000), ('smaller', -1100)], .01)[0] == 'tiny'
 
 
-def test_threshold_is_strict_and_single_candidate_abstains():
-    for scores in ([('a', -10), ('b', -10)], [('only', -10)], []):
+def test_ties_and_empty_candidates_abstain_but_single_candidate_is_accepted():
+    for scores in ([('a', -10), ('b', -10)], []):
         with pytest.raises(ExtractionError, match='comparison_confidence'):
             select_candidate(scores, .5)
+    assert select_candidate([('only', -10)], .5)[0] == 'only'
+
+
+def test_threshold_is_inclusive_and_nonfinite_scores_are_excluded():
+    scores = [('a', math.log(.8)), ('b', math.log(.2)), ('invalid', float('nan'))]
+    assert select_candidate(scores, .8)[0] == 'a'
+    with pytest.raises(ExtractionError, match='at or above'):
+        select_candidate(scores, .9)
 
 
 def test_decimal_aliases_share_comparison_confidence():
     scores = [('75,0', math.log(.8)), ('75.0', math.log(.4)), ('175,0', math.log(.2))]
     confidence = candidate_confidences(scores)
     assert confidence['75,0'] == confidence['75.0'] == pytest.approx(.8)
-    assert select_candidate(scores, .5)[0] == '175,0'
+    assert select_candidate(scores, .5)[0] == '75,0'
+    assert select_candidate([('75,0', -1), ('75.0', -1)], .5)[0] == '75,0'
 
 
 def test_threshold_error_includes_nearest_and_threshold():
@@ -35,6 +44,48 @@ def test_threshold_error_includes_nearest_and_threshold():
     assert "Nearest result: 'a'" in str(error.value)
     assert 'Candidate confidence: 0.5' in str(error.value)
     assert 'Comparison confidence threshold: 0.4' in str(error.value)
+
+
+def test_decimal_variants_preserve_initials():
+    from formextractor.candidate_scoring import _format_candidates
+
+    assert _format_candidates(['Smith A.B.'], '[^0-9]+', 'text') == {'Smith A.B.'}
+    assert _format_candidates(['8, 5'], r'[0-9]+[.,][0-9]+', 'number') == {'8,5', '8.5'}
+
+
+def test_visible_decimal_is_restored_without_changing_digits():
+    from pathlib import Path
+
+    from PIL import Image
+
+    from formextractor.text_decimal import restore_trailing_decimal
+    from formextractor.trocr import remove_clipped_line_fragments
+
+    path = Path(__file__).parent / 'fixtures/table_text_fragments/row4.png'
+    with Image.open(path) as image, Image.fromarray(remove_clipped_line_fragments(image)) as crop:
+        pattern = r'AB \d+x\d+x\d+([.,]\d+)?'
+        assert restore_trailing_decimal('AB 20x2x032', pattern, crop) == 'AB 20x2x0,32'
+        assert restore_trailing_decimal('ID 0032', r'ID \d{4}', crop) == 'ID 0032'
+
+
+def test_numeric_crop_discards_clipped_previous_row_but_retains_sign_and_decimal():
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from formextractor.trocr import remove_clipped_line_fragments
+
+    with Image.new('RGB', (120, 70), 'white') as image:
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((50, 0, 58, 5), fill='black')  # clipped previous row
+        draw.rectangle((40, 20, 49, 55), fill='black')
+        draw.rectangle((70, 20, 79, 55), fill='black')
+        draw.rectangle((20, 35, 30, 37), fill='black')  # minus
+        draw.rectangle((58, 55, 60, 60), fill='black')  # comma
+        before = np.array(image)
+        cleaned = remove_clipped_line_fragments(image, numeric=True)
+        assert np.all(cleaned[:6] == 255)
+        np.testing.assert_array_equal(cleaned[20:], before[20:])
+        np.testing.assert_array_equal(image, before)
 
 
 @pytest.mark.parametrize('text,pattern,ambiguous', [
@@ -104,9 +155,9 @@ def test_recognizer_scores_valid_complete_candidates(monkeypatch):
                         math.log(probabilities[text]))
     with Image.new('RGB', (100, 40), 'black') as image:
         result = recognize_candidate(reader, image, kind='number', pattern=None, threshold=.5)
-    assert result.markdown == '175.0'
-    assert result.data['candidate_probability'] == pytest.approx(.2)
-    assert result.data['comparison_confidence'] == pytest.approx(.2)
+    assert result.markdown == '75,0'
+    assert result.data['candidate_probability'] == pytest.approx(.8)
+    assert result.data['comparison_confidence'] == pytest.approx(.8)
     assert len(result.data['candidate_scores']) == 4
 
 

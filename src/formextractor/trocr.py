@@ -16,13 +16,15 @@ MODELS = {
 }
 
 
-def remove_clipped_line_fragments(image):
+def remove_clipped_line_fragments(image, *, numeric=False):
     """Remove groups of tiny edge fragments beyond an otherwise complete line.
 
     A selection can include the tops of letters from the following row. Unlike
     punctuation, these fragments touch the image edge, are much shorter than
     the main letters and extend well beyond the line's horizontal bounds.
     Keep dots/accents, descenders, and isolated marks conservatively.
+    Numeric fields can also discard top fragments above a short value: digits
+    have no detached accents. Baseline signs and lower decimal marks stay intact.
     """
     import cv2
 
@@ -38,7 +40,8 @@ def remove_clipped_line_fragments(image):
         # above the value. They must not become a separate OCR line. Require a
         # wide complete text line, a blank gap, and small edge-bound fragments;
         # ordinary accents and signs on the text baseline remain untouched.
-        if main_height >= 12 and main_columns[-1] - main_columns[0] >= main_height * 4:
+        minimum_width = main_height * (.2 if numeric else 4)
+        if main_height >= 12 and main_columns[-1] - main_columns[0] >= minimum_width:
             for group in groups:
                 top, bottom = int(group[0]), int(group[-1]) + 1
                 columns = np.flatnonzero(ink[top:bottom].any(axis=0))
@@ -182,7 +185,9 @@ class TrOCRLayout:
                                     prefix_allowed_tokens_fn=constraint,
                                 )
                             decoded = self._processor.batch_decode(tokens, skip_special_tokens=True)
-                            if len(decoded) != 1 or not re.fullmatch(field_format, decoded[0].strip()):
+                            if len(decoded) != 1 or not re.fullmatch(
+                                field_format, decoded[0].strip(),
+                            ):
                                 raise ExtractionError(
                                     "TrOCR could not complete the field format; review the value"
                                 )

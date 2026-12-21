@@ -65,7 +65,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -201,7 +201,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -348,7 +348,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -495,7 +495,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -635,7 +635,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -775,7 +775,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -917,7 +917,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."
@@ -1058,7 +1058,7 @@ TRANSLATIONS = {
         "candidate_threshold_error": "Comparison confidence threshold: 0.01-0.9",
         "candidate_threshold_hint": (
             "Comparison confidence threshold for handwritten OCR (0.01-0.9; default 0.5).\n"
-            "Select the lowest comparison_confidence strictly below this threshold.\n"
+            "Select the highest comparison_confidence at or above this threshold.\n"
             "Confidence compares distinct candidates; comma/dot spellings count once.\n"
             "A single candidate has confidence 1; this is not calibrated accuracy.\n"
             "Printed fields keep their existing recognition path."

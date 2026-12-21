@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw
 
 from formextractor.area_matching import AreaTemplate, PageMatcher
 from formextractor.areas import RecognitionArea
-from formextractor.field_images import intersecting_bottom_border
+from formextractor.field_images import intersecting_bottom_border, pen_stroke_mask
 
 
 def test_crossing_bottom_rule_is_removed_before_pen_selection_hides_it():
@@ -19,7 +19,9 @@ def test_crossing_bottom_rule_is_removed_before_pen_selection_hides_it():
                           remove_bottom_border=True) as cleaned:
             pixels = np.array(cleaned)
             assert cleaned.size == image.size
-            assert np.all(pixels[63:68] == 255)
+            assert np.all(pixels[63:68, :90] == 255)
+            pen = np.all(before == (120, 80, 180), axis=2)
+            np.testing.assert_array_equal(pixels[pen], before[pen])
             assert np.any(pixels[70:75, 95:110] < 200)
             np.testing.assert_array_equal(pixels[45:60, 95:115], before[45:60, 95:115])
         np.testing.assert_array_equal(image, before)
@@ -32,3 +34,17 @@ def test_unboxed_handwriting_and_nonintersecting_rule_are_not_targeted():
         assert not intersecting_bottom_border(np.array(image)).any()
         draw.line((0, 65, 239, 65), fill='black', width=3)
         assert not intersecting_bottom_border(np.array(image)).any()
+
+
+def test_small_coloured_minus_beside_digit_is_preserved_but_remote_speck_is_not():
+    with Image.new('RGB', (160, 70), 'white') as image:
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((70, 15, 75, 50), fill=(120, 80, 180))
+        draw.rectangle((50, 32, 59, 32), fill=(120, 80, 180))
+        draw.rectangle((5, 3, 14, 3), fill=(120, 80, 180))
+        selected = pen_stroke_mask(np.asarray(image))
+        assert selected[32, 50:60].all()
+        assert not selected[3, 5:15].any()
+    with Image.new('RGB', (80, 40), 'white') as image:
+        ImageDraw.Draw(image).rectangle((10, 10, 19, 10), fill=(120, 80, 180))
+        assert pen_stroke_mask(np.asarray(image)) is None

@@ -232,15 +232,20 @@ when closed with Cancel. Its **Recognition** panel contains **Comparison confide
 (0.01–0.9, default 0.5). For handwritten fields (including numbers and dates),
 the desktop scores four TrOCR beam candidates and their format-compatible repairs.
 When no candidate fits, it retries with format-guided decoding, retaining only
-digits supported by the original readings. It selects the **valid value with the lowest comparison confidence**
-when its relative confidence is **strictly below the threshold**; otherwise the field reports
+digits supported by the original readings. It selects the **valid value with the highest comparison confidence**
+when its relative confidence is **at or above the threshold**; otherwise the field reports
 an error. Confidence normalizes full-vocabulary sequence likelihoods over distinct
 candidate values, counting comma/dot spellings once. This avoids rejecting clear
 digits for having high probabilities or long fields for having small sequence
 probabilities. Confidence is relative to the finite candidate set, not calibrated
 accuracy: a single candidate has confidence 1 even if the model missed alternatives.
 Diagnostics retain the unnormalized sequence likelihood including BOS/EOS alongside
-relative confidence. Printed fields retain their existing OCR path.
+relative confidence. Equal scores for different values remain errors. A higher
+threshold rejects more ambiguous readings; lowering it cannot recover a value
+that the OCR model did not propose. Decimal punctuation variants are generated
+only between digits, so initials retain their punctuation. When the image clearly
+locates a missing decimal mark, it is restored before candidates are compared;
+digits are retained. Printed fields retain their existing OCR path.
 The setting applies to the next recognition request without restarting the app.
 The menu actions perform the same actions as the corresponding buttons; Recognize
 and Save become available when areas and results are ready. About shows the application

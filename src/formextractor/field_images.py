@@ -17,12 +17,30 @@ def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
     # Follow faint/grey-blue portions of a stroke back to substantial pen ink.
     # A one-pixel fringe around saturated seeds cuts off longer pale segments.
     possible = (blue - green > 5) & (blue - red > 1)
-    count, labels = cv2.connectedComponents(possible.astype(np.uint8), connectivity=8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(
+        possible.astype(np.uint8), connectivity=8,
+    )
     seed_counts = np.bincount(labels[seeds], minlength=count)
     keep = np.flatnonzero(seed_counts >= 12)
     keep = keep[keep != 0]
     if not len(keep):
         return None
+    # Short signs and punctuation can have fewer saturated pixels than a
+    # letter. Keep a small coloured component beside a substantial stroke on
+    # the same line; isolated scanner speckles cannot establish a pen region.
+    bodies = [stats[index] for index in keep if stats[index, cv2.CC_STAT_HEIGHT] >= 8]
+    nearby = []
+    for index in range(1, count):
+        x, y, w, h, area = stats[index]
+        if not 3 <= seed_counts[index] < 12 or area < 6:
+            continue
+        for bx, by, bw, bh, _ in bodies:
+            gap = max(bx - (x + w), x - (bx + bw), 0)
+            if gap <= bh and by - bh * .25 <= y and y + h <= by + bh * 1.4:
+                nearby.append(index)
+                break
+    if nearby:
+        keep = np.concatenate((keep, nearby))
     return np.isin(labels, keep)
 
 
@@ -52,6 +70,10 @@ def intersecting_bottom_border(rgb: np.ndarray) -> np.ndarray:
         crossing = np.any((above & below)[width // 10:width * 9 // 10])
     if crossing:
         mask[top:bottom, :] = True
+        # The rule can share rows with a comma or a descender. Erasing a full
+        # strip also erases the very pen strokes used to detect the crossing.
+        if pen is not None:
+            mask[pen] = False
     return mask
 
 
