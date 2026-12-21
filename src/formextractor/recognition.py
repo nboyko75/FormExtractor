@@ -90,9 +90,15 @@ class FieldRecognizer(PaddleLayout):
                     threshold=self.candidate_threshold,
                 )
                 if kind == 'number':
+                    from .digit_ambiguity import recover_four
                     from .leading_one import recover_leading_one
                     from .recognition_types import AREA_FORMATS
 
+                    result = recover_four(
+                        self.handwriting, image, result,
+                        pattern=field_format or AREA_FORMATS[kind],
+                        threshold=self.candidate_threshold,
+                    )
                     result = recover_leading_one(
                         self.handwriting, image, result,
                         pattern=field_format or AREA_FORMATS[kind],
