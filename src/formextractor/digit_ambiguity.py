@@ -14,11 +14,16 @@ def _four_readings(data):
 
 
 def recover_four(reader, image, result, *, pattern, threshold):
-    """Retry only a 7 competing with 4 and supported by two raw four readings."""
+    """Retry an ambiguous 7 only when raw readings also support a four."""
     from .candidate_scoring import recognize_candidate
 
     values = {item['text'] for item in result.data.get('candidate_scores', [])}
-    if result.markdown != '7' or values != {'4', '7'} or _four_readings(result.data) < 2:
+    support = _four_readings(result.data)
+    weak_four = (
+        support == 1
+        and 0 < result.data.get('candidate_confidence', 1) <= .75
+    )
+    if result.markdown != '7' or values != {'4', '7'} or not (support >= 2 or weak_four):
         return result
     try:
         with image.convert('L') as gray, ImageOps.autocontrast(gray) as contrasted:
@@ -26,9 +31,15 @@ def recover_four(reader, image, result, *, pattern, threshold):
                                         threshold=threshold)
     except ExtractionError:
         return result
-    # A singleton's relative confidence is always one. Require raw beam
-    # agreement as well, rather than treating that confidence as certainty.
-    if retry.markdown != '4' or _four_readings(retry.data) < 3:
+    retry_support = _four_readings(retry.data)
+    # With only one original four reading, require increased raw support and
+    # a scored win against seven. Do not trust a singleton's confidence of one.
+    competing_four = (
+        weak_four and retry_support >= 2
+        and {item['text'] for item in retry.data.get('candidate_scores', [])} == {'4', '7'}
+    )
+    strong_four = support >= 2 and retry_support >= 3
+    if retry.markdown != '4' or not (strong_four or competing_four):
         return result
     return LayoutResult('4', {
         **retry.data,
