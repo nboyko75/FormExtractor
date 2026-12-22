@@ -43,13 +43,23 @@ def trailing_decimal_places(image):
                 continue
             tail_top = hy + hh + max(1, round(height * .2))
             tail = ink[tail_top:y + h, x:x + w]
+            tail_x = x
+            right_fraction = .75
+            # A preceding glyph can touch the zero above its baseline. Its
+            # separate lower stroke must not widen or shift the comma tail.
+            # Split only when a blank column separates it from the loop's tail.
+            if (w > height and hx - x > height * .5
+                and not np.any(tail[:, hx - x - 1])):
+                tail = tail[:, hx - x:]
+                tail_x = hx
+                right_fraction = .7
             ys, xs = np.nonzero(tail)
             if (not len(xs) or not height * .15 <= len(tail) <= height * .65
-                or np.mean(xs) + x < hx + hw * .75
+                or np.mean(xs) + tail_x < hx + hw * right_fraction
                 or xs.max() - xs.min() > height * .45):
                 continue
             label = labels[y + h // 2, x + w // 2]
-            candidates.append((float(np.mean(xs) + x), tail_top, int(label)))
+            candidates.append((float(np.mean(xs) + tail_x), tail_top, int(label)))
 
     plausible = []
     for mark_x, mark_y, mark_label in candidates:
