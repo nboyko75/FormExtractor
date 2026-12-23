@@ -152,7 +152,7 @@ def source_key(source: Path) -> str:
 
 
 def read_areas(value) -> list[RecognitionArea]:
-    """Recover valid regions from settings without letting stale data break import."""
+    """Recover valid regions from serialized data without letting stale data break import."""
     result = {}
     for item in value if isinstance(value, list) else []:
         try:

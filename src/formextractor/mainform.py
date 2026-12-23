@@ -20,7 +20,6 @@ from .areas import (
     main_areas,
     matching_files,
     name_table_areas,
-    read_areas,
     save_area_definitions,
     source_key,
     table_groups,
@@ -684,10 +683,7 @@ class MainForm:
         self.results_panel.restore_widths(
             template.get("result_column_widths") if isinstance(template, dict) else None
         )
-        self.area_editor.areas = (
-            portable_areas if portable_areas is not None
-            else read_areas(template.get("areas")) if isinstance(template, dict) else []
-        )
+        self.area_editor.areas = portable_areas if portable_areas is not None else []
         self.area_editor.renumber()
         self.areas_panel.refresh()
         self.area_editor.set_mode(None)
@@ -1252,7 +1248,6 @@ class MainForm:
             if not isinstance(template, dict):
                 template = {}
             template.update({
-                "areas": [area.model_dump() for area in self.area_editor.areas],
                 "result_column_widths": dict(self.results_panel.column_widths),
             })
             files[key] = template

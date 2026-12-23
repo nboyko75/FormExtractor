@@ -77,6 +77,36 @@ class FakeJob:
         self.closed = True
 
 
+@pytest.mark.parametrize("action", ["delete", "rename"])
+def test_missing_area_json_ignores_legacy_settings(form, image_path, action):
+    import json
+
+    from formextractor.areas import area_definition_path, source_key
+    from formextractor.settings import load_settings
+
+    form.load_document(image_path)
+    form.area_editor.areas = [RecognitionArea(
+        number=1, page=1, x1=0.1, y1=0.2, x2=0.8, y2=0.9,
+    )]
+    form._areas_changed()
+    settings = load_settings(form.preferences_path)
+    key = source_key(image_path)
+    settings["files"][key]["areas"] = [area.model_dump() for area in form.area_editor.areas]
+    form.preferences_path.write_text(json.dumps(settings), encoding="utf-8")
+    path = area_definition_path(image_path)
+    if action == "delete":
+        path.unlink()
+    else:
+        path.rename(path.with_suffix(".bak"))
+
+    form.load_document(image_path)
+    assert form.area_editor.areas == []
+    assert form._persist_settings()
+    assert "areas" not in load_settings(form.preferences_path)["files"][key]
+    form.load_document(image_path)
+    assert form.area_editor.areas == []
+
+
 def test_portable_areas_load_on_another_computer(form, image_path, tmp_path):
     from formextractor.areas import area_definition_path
 
@@ -1153,7 +1183,7 @@ def test_new_table_with_faint_borders_shows_first_row_areas(form, tmp_path):
 
 
 def test_typed_areas_switch_modes_remove_only_the_selected_type_and_persist(form, image_path):
-    from formextractor.areas import source_key
+    from formextractor.areas import load_area_definitions, source_key
     from formextractor.settings import load_settings
 
     assert all(button.instate(["disabled"]) for button in form.area_buttons.values())
@@ -1168,7 +1198,8 @@ def test_typed_areas_switch_modes_remove_only_the_selected_type_and_persist(form
         assert form.area_buttons[kind, "add"].instate(["pressed"])
         assert form.area_buttons[kind, "remove"].instate(["!disabled"])
     assert [area.kind for area in form.area_editor.areas] == ["text", "number", "date"]
-    stored = load_settings(form.preferences_path)["files"][source_key(image_path)]["areas"]
+    assert "areas" not in load_settings(form.preferences_path)["files"][source_key(image_path)]
+    stored = [area.model_dump() for area in load_area_definitions(image_path)]
     assert [area["kind"] for area in stored] == ["text", "number", "date"]
     form.load_document(image_path)
     assert [area.kind for area in form.area_editor.areas] == ["text", "number", "date"]
@@ -1186,7 +1217,7 @@ def test_typed_areas_switch_modes_remove_only_the_selected_type_and_persist(form
 
 
 def test_draw_zoom_remove_and_restore_areas(form, image_path, tmp_path):
-    from formextractor.areas import source_key
+    from formextractor.areas import load_area_definitions, source_key
     from formextractor.settings import load_settings
 
     form.root.deiconify()
@@ -1221,7 +1252,8 @@ def test_draw_zoom_remove_and_restore_areas(form, image_path, tmp_path):
     assert form.canvas.find_withtag("remove_pointer")
     form.canvas.event_generate("<ButtonPress-1>", **area_point(form, 0.3, 0.4))
     assert [area.number for area in form.area_editor.areas] == [1]
-    stored = load_settings(form.preferences_path)["files"][source_key(image_path)]["areas"]
+    assert "areas" not in load_settings(form.preferences_path)["files"][source_key(image_path)]
+    stored = [area.model_dump() for area in load_area_definitions(image_path)]
     assert [area["number"] for area in stored] == [1]
     other = tmp_path / "other.png"
     other.write_bytes(image_path.read_bytes())
@@ -1641,7 +1673,7 @@ def test_window_language_mask_and_templates_survive_reopen(
 
 @pytest.mark.parametrize("remove_areas", [False, True])
 def test_close_saves_latest_area_coordinates_and_reopens_last_page(desktop, tmp_path, remove_areas):
-    from formextractor.areas import source_key
+    from formextractor.areas import load_area_definitions, source_key
     from formextractor.settings import load_settings
 
     source = tmp_path / "pages.pdf"
@@ -1670,7 +1702,8 @@ def test_close_saves_latest_area_coordinates_and_reopens_last_page(desktop, tmp_
     window.turn_page(1)
     window.close()
     stored = load_settings(preferences)
-    assert stored["files"][source_key(source)]["areas"] == [area.model_dump() for area in expected]
+    assert "areas" not in stored["files"][source_key(source)]
+    assert load_area_definitions(source) == expected
     assert stored["last_source"] == str(source.resolve())
     assert stored["last_page"] == 2
     reopened = MainForm(tk.Toplevel(desktop), preferences_path=preferences)
@@ -1700,7 +1733,7 @@ def test_invalid_saved_page_restores_first_page(desktop, tmp_path, image_path, s
 
 @pytest.mark.parametrize("source_kind", ["missing", "broken", "invalid"])
 def test_unavailable_last_document_keeps_saved_areas(desktop, tmp_path, monkeypatch, source_kind):
-    from formextractor.areas import source_key
+    from formextractor.areas import load_area_definitions, source_key
     from formextractor.settings import load_settings, update_settings
 
     source = tmp_path / "scan.png"
@@ -1714,6 +1747,10 @@ def test_unavailable_last_document_keeps_saved_areas(desktop, tmp_path, monkeypa
             ]
         }
     }
+    from formextractor.areas import save_area_definitions
+
+    expected = [RecognitionArea.model_validate(item) for item in files[source_key(source)]["areas"]]
+    save_area_definitions(source, expected)
     update_settings(
         {"last_source": [] if source_kind == "invalid" else str(source), "files": files},
         preferences,
@@ -1729,7 +1766,8 @@ def test_unavailable_last_document_keeps_saved_areas(desktop, tmp_path, monkeypa
         assert not reopened.area_editor.areas
         assert not errors
         reopened.close()
-        assert load_settings(preferences)["files"] == files
+        assert load_settings(preferences)["files"] == {source_key(source): {}}
+        assert load_area_definitions(source) == expected
     finally:
         if reopened.root.winfo_exists():
             reopened._shutdown()

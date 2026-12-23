@@ -406,7 +406,7 @@ def test_area_validation_and_preferences_preserve_unrelated_settings(tmp_path):
     stored = load_settings(path)
     assert stored["interface_language"] == "de"
     assert stored["window"]["geometry"] == "900x650+50+70"
-    assert stored["files"] == {"scan": [valid]}
+    assert stored["files"] == {}
 
 
 def test_no_area_or_empty_batch_never_runs_ocr():

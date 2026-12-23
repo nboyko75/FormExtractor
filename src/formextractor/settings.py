@@ -1,4 +1,4 @@
-"""Per-user desktop, recognition and template preferences."""
+"""Per-user desktop and recognition preferences."""
 
 import json
 import os
@@ -59,9 +59,16 @@ def save_language(language: str, path: Path | None = None) -> None:
 
 
 def update_settings(changes: dict, path: Path | None = None) -> None:
-    """Merge preferences so changing one setting does not erase saved templates."""
+    """Merge preferences and remove obsolete copies of area definitions."""
     value = load_settings(path)
     value.update(changes)
+    files = value.get("files")
+    if isinstance(files, dict):
+        value["files"] = {
+            key: {name: item for name, item in preferences.items() if name != "areas"}
+            for key, preferences in files.items()
+            if isinstance(preferences, dict)
+        }
     destination = path or settings_path()
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None

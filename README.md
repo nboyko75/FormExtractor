@@ -281,10 +281,11 @@ Area definitions are saved immediately after changes and again before closing in
 UTF-8 JSON text file beside the source: `invoice.pdf` uses `invoice_areas.json`.
 Copy the source document and its `_areas.json` file together to another computer;
 opening the document automatically restores all areas, including page numbers,
-names, field types, and text source types. The portable file takes precedence over
-local preferences, including when its area list is empty. Older definitions stored
-under the source file's absolute path in preferences remain available when no portable
-file exists. Invalid portable files are reported rather than silently ignored.
+names, field types, and text source types. Area definitions are stored only in this
+file, never in settings. Delete or rename the `_areas.json` file before reopening
+the document to clear its area definitions. Older copies in settings are ignored
+and removed when settings are saved. Invalid area files are reported rather than
+silently ignored.
 On startup, the last document and page reopen with their
 saved areas; importing another document restores that document's own areas. If the last
 document is unavailable, the form opens empty and keeps its saved areas. Coordinates are stored

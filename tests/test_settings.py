@@ -72,3 +72,22 @@ def test_about_version_prefers_installed_msix_manifest(tmp_path, monkeypatch):
     manifest.write_text("invalid XML", encoding="utf-8")
     monkeypatch.setattr(dialogs, "version", lambda name: "0.2.0")
     assert dialogs.app_version() == "0.2.0"
+
+
+def test_settings_save_removes_legacy_areas_and_keeps_file_preferences(tmp_path):
+    from formextractor.settings import load_settings, update_settings
+
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"files": {
+        "first": {"areas": [{"number": 1}], "result_column_widths": {"column_1": 123}},
+        "second": {"areas": []},
+        "legacy": [{"number": 1}],
+    }}), encoding="utf-8")
+    update_settings({"interface_language": "de"}, path)
+    assert load_settings(path) == {
+        "interface_language": "de",
+        "files": {
+            "first": {"result_column_widths": {"column_1": 123}},
+            "second": {},
+        },
+    }
