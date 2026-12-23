@@ -64,11 +64,14 @@ def test_repeated_rows_and_partial_last_row(image_path, no_text_detector):
              region(3, "text_with_digits", x1=0.5, y2=0.3)]
     progress = []
     table_updates = []
+    sections = []
     result = recognize_batch(str(image_path), [str(image_path)], areas, "*",
                              layout=ocr, text_detector=no_text_detector,
+                             on_section=lambda name: sections.append((ocr.calls, name)),
                              on_row=progress.append,
                              on_table=lambda name, table: table_updates.append(
                                  (ocr.calls, name, table)))
+    assert sections == [(index, "Table1") for index in range(6)]
     assert result.columns == []
     assert all(row.values == [] for row in progress)
     assert [row.values for row in result.tables["Table1"].rows] == [

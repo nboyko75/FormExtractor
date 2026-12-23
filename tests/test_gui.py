@@ -2180,3 +2180,22 @@ def test_table_results_stream_and_survive_stop(form, image_path):
     assert "Updated" not in str(form.table_panels["Table1"].rows())
     assert "uncertain character" not in form.errors_panel.text.get("1.0", "end")
     assert not form.test_errors
+
+
+def test_recognition_progress_selects_active_result_tab(form):
+    from formextractor.areas import BatchResult
+
+    result = BatchResult(source="scan.png", language="en", file_mask="*",
+                         areas=[], columns=[], rows=[])
+    result.tables = {name: result.model_copy(deep=True) for name in ("Table1", "Table2")}
+    form.result = result
+    form._show_results(result)
+    form.job = FakeJob("scan.png")
+    for name in ("Table1", "Table2", None):
+        form.job.message = ("section_progress", name)
+        form._poll_job()
+        panel = form.results_panel if name is None else form.table_panels[name]
+        assert form.result_tabs.select() == str(panel)
+        assert form.job is not None
+        form.root.after_cancel(form.poll_id)
+        form.poll_id = None

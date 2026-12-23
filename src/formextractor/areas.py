@@ -279,6 +279,8 @@ def recognize_batch(
     on_file: Callable[[str], None] | None = None,
     on_row: Callable[[BatchRow], None] | None = None,
     on_table: Callable[[str, BatchResult], None] | None = None,
+    on_section: Callable[[str | None], None] | None = None,
+    _area_sections: dict[int, str] | None = None,
     _table_cell_numbers: frozenset[int] = frozenset(),
 ) -> BatchResult:
     """Locate, orient, and recognize each template area, publishing partial rows."""
@@ -364,6 +366,11 @@ def recognize_batch(
             text_detector=text_detector,
             on_file=on_file,
             on_row=publish,
+            on_section=on_section,
+            _area_sections={
+                number: table.name
+                for table, _, rows in mappings for numbers in rows for number in numbers
+            },
             _table_cell_numbers=frozenset(
                 number for _, _, table_rows in mappings for row in table_rows for number in row
             ),
@@ -475,6 +482,8 @@ def recognize_batch(
                     for index, area in enumerate(ordered):
                         if area.page != page.number:
                             continue
+                        if on_section is not None:
+                            on_section((_area_sections or {}).get(area.number))
                         try:
                             if area.number in template_errors:
                                 raise ExtractionError(template_errors[area.number])

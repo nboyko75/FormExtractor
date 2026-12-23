@@ -29,6 +29,7 @@ def recognize_worker(
                 language=lang,
                 layout=layout,
                 save_areas=save_areas,
+                on_section=lambda name: messages.put(("section_progress", name)),
                 on_file=lambda filename: messages.put(("progress", filename)),
                 on_row=lambda row: messages.put(("row_result", row.model_dump_json())),
                 on_table=lambda name, table: messages.put(

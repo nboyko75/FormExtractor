@@ -948,6 +948,13 @@ class MainForm:
                     self.poll_id = self.root.after(100, self._poll_job)
                     return
                 kind, content = message
+                if kind == "section_progress":
+                    panel = (self.results_panel if content is None
+                             else self.table_panels.get(content))
+                    if panel is not None:
+                        self.result_tabs.select(panel)
+                    self.poll_id = self.root.after(1, self._poll_job)
+                    return
                 if kind == "table_result":
                     name, payload = content
                     table = BatchResult.model_validate_json(payload)

@@ -137,13 +137,16 @@ def test_worker_streams_partial_rows_before_batch_completion(monkeypatch):
     row = BatchRow(file="scan.png", values=["Recognized area"])
 
     def recognize(
-        source, sources, areas, mask, *, language, layout, save_areas, on_file, on_row, on_table
+        source, sources, areas, mask, *, language, layout, save_areas, on_file, on_row, on_table,
+        on_section
     ):
         assert isinstance(layout, FieldRecognizer)
         assert save_areas is True
         assert areas[0].source_type == "printed"
         on_file(sources[0])
+        on_section(None)
         on_row(row)
+        on_section("Table1")
         on_table("Table1", BatchResult(
             source=source, language=language, file_mask=mask, areas=areas, columns=[1], rows=[row]
         ))
@@ -157,7 +160,9 @@ def test_worker_streams_partial_rows_before_batch_completion(monkeypatch):
         "scan.png", messages, areas=[area.model_dump()], sources=["scan.png"], save_areas=True
     )
     assert messages.get_nowait() == ("progress", "scan.png")
+    assert messages.get_nowait() == ("section_progress", None)
     assert messages.get_nowait() == ("row_result", row.model_dump_json())
+    assert messages.get_nowait() == ("section_progress", "Table1")
     kind, (name, payload) = messages.get_nowait()
     assert kind == "table_result" and name == "Table1"
     assert BatchResult.model_validate_json(payload).rows == [row]
