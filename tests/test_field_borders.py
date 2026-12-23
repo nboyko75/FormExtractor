@@ -172,3 +172,45 @@ def test_date_fallback_retains_box_geometry_but_primary_ocr_receives_clean_pixel
             np.testing.assert_array_equal(pixels, np.asarray(cleaned)[:, :, ::-1])
         for pixels in seen[2:]:
             np.testing.assert_array_equal(pixels, np.asarray(original.convert("RGB"))[:, :, ::-1])
+
+
+@pytest.mark.parametrize("source_type", ["handwritten", "printed", "all"])
+def test_test2_printed_zero_fringe_is_not_recovered_as_handwriting(source_type):
+    from formextractor.area_matching import AreaTemplate, PageMatcher
+
+    path = Path(__file__).parent / "fixtures" / "printed_zero" / "test2_area1.png"
+    with Image.open(path) as image:
+        original = np.asarray(image).copy()
+        area = RecognitionArea(number=1, page=1, kind="date", x1=0, y1=0, x2=1, y2=1)
+        template = AreaTemplate(image, area)
+        with PageMatcher(image).crop(template, source_type=source_type) as crop:
+            pixels = np.asarray(crop)
+            assert crop.size == image.size
+            if source_type != "handwritten":
+                np.testing.assert_array_equal(pixels, original)
+            else:
+                # The printed 20 ends before x=338. Its gray right-hand arc
+                # used to survive the recovery pass next to handwritten 25.
+                assert np.any(original[28:52, 328:338] < 180)
+                assert np.all(pixels[28:52, 328:338] == 255)
+                channels = original.astype(np.int16)
+                pen = ((channels[:, :, 2] - channels[:, :, 1] > 40)
+                       & (channels[:, :, 2] - channels[:, :, 0] > 10)
+                       & (channels[:, :, 1] < 210))
+                assert pen[:, 340:].sum() > 100
+                np.testing.assert_array_equal(pixels[pen], original[pen])
+        np.testing.assert_array_equal(np.asarray(image), original)
+
+
+def test_pen_recovery_keeps_neutral_faint_stroke_but_excludes_print_fringe():
+    with Image.new("RGB", (100, 70), "white") as image:
+        draw = ImageDraw.Draw(image)
+        draw.line((50, 15, 50, 50), fill=(120, 80, 180), width=3)
+        draw.line((50, 50, 50, 57), fill=(185, 185, 185), width=3)
+        # Gray antialiasing is close enough to be recovered, but belongs to
+        # the dark printed stroke rather than to the adjacent pen stroke.
+        draw.line((43, 15, 43, 45), fill=(185, 185, 185), width=3)
+        draw.line((42, 15, 42, 45), fill=(60, 60, 60), width=1)
+        mask = pen_stroke_mask(np.asarray(image))
+        assert mask[15:58, 50].all()
+        assert not mask[15:46, 41:45].any()

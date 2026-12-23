@@ -55,7 +55,19 @@ def pen_stroke_mask(rgb: np.ndarray) -> np.ndarray | None:
         rules = cv2.dilate(rules, np.ones((3, 3), np.uint8))
         radius = min(12, max(3, float(np.median([body[3] for body in bodies])) * .3))
         distance = cv2.distanceTransform((~selected).astype(np.uint8), cv2.DIST_L2, 3)
-        pale = (gray >= 120) & (gray < 245) & (rules == 0) & (distance <= radius)
+        # Antialiased print can sit within the recovery radius of handwriting.
+        # Reject its pale fringe together with its dark neutral core; a distance
+        # limit alone recovers fragments such as the right arc of a printed 0.
+        neutral = (gray < 245) & ~possible
+        count, neutral_labels = cv2.connectedComponents(neutral.astype(np.uint8), 8)
+        dark_counts = np.bincount(neutral_labels[neutral & (gray < 120)], minlength=count)
+        print_labels = np.flatnonzero(dark_counts >= 3)
+        print_labels = print_labels[print_labels != 0]
+        printed = np.isin(neutral_labels, print_labels)
+        pale = (
+            (gray >= 120) & (gray < 245) & (rules == 0)
+            & (distance <= radius) & ~printed
+        )
         count, joined = cv2.connectedComponents((selected | pale).astype(np.uint8), 8)
         attached = np.unique(joined[selected])
         selected = np.isin(joined, attached[attached != 0])
