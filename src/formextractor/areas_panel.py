@@ -32,7 +32,8 @@ class AreasPanel(ttk.Frame):
             ("source_type", "area_source_type", 170),
         ):
             self.tree.heading(column, text=tr(title))
-            self.tree.column(column, width=width, minwidth=60, stretch=column == "name")
+            # Allow separator drags to expand the horizontal scroll range.
+            self.tree.column(column, width=width, minwidth=60, stretch=False)
         self.tree.column("number", anchor="center")
         self.tree.grid(row=1, column=0, sticky="nsew")
         vertical = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
