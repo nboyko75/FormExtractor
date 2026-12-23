@@ -1084,7 +1084,7 @@ def test_source_actions_and_zoom_layout(form):
     )
     assert not form.zoom_in_button.cget("text")
     assert form.zoom_in_button.cget("image")
-    assert len(form.area_buttons) == 10
+    assert len(form.area_buttons) == 12
     for (kind, _), button in form.area_buttons.items():
         assert button.cget("image")
         assert button.master.cget("text") == form.tr(f"area_type_{kind}")
